@@ -1,0 +1,25 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-primary: 37 99 235;
+  --color-primary-hover: 29 78 216;
+  --color-secondary: 15 23 42;
+  --color-accent: 14 165 233;
+  --color-surface-base: 255 255 255;
+  --color-surface-muted: 248 250 252;
+  --color-surface-border: 226 232 240;
+  --color-ink: 15 23 42;
+  --color-ink-muted: 71 85 105;
+  --color-ink-inverse: 255 255 255;
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: rgb(var(--color-surface-base));
+    color: rgb(var(--color-ink));
+  }
+}

@@ -1,0 +1,22 @@
+name = "mobileshop-white-label"
+main = "src/worker/index.ts"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./dist/client"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mobile-db"
+database_id = "8af1eb32-df8b-46c0-b9e6-6695d25f816a"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "mobileshop-media"
+
+[vars]
+APP_ENV = "production"
