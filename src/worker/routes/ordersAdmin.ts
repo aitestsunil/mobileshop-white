@@ -174,6 +174,8 @@ ordersAdminRouter.get("/orders", async (c) => {
     const search = c.req.query("search")?.trim().toLowerCase();
     const paymentMethod = c.req.query("paymentMethod")?.trim();
     const paymentStatus = c.req.query("paymentStatus")?.trim();
+    const from = c.req.query("from")?.trim() ?? "";
+    const to = c.req.query("to")?.trim() ?? "";
 
     const allRows = await db
       .select({
@@ -197,6 +199,9 @@ ordersAdminRouter.get("/orders", async (c) => {
       }
       if (paymentMethod && row.order.paymentMethod !== paymentMethod) return false;
       if (paymentStatus && row.order.paymentStatus !== paymentStatus) return false;
+      const orderDate = row.order.createdAt.slice(0, 10);
+      if (from && orderDate < from) return false;
+      if (to && orderDate > to) return false;
       if (search) {
         const hay = `${row.order.orderNumber} ${row.customerName} ${row.customerPhone}`.toLowerCase();
         if (!hay.includes(search)) return false;
