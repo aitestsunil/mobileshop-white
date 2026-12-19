@@ -1,98 +1,139 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Route, Routes } from "react-router-dom";
 import { SiteConfigProvider } from "@client/context/SiteConfigContext";
+import { CartProvider } from "@client/context/CartContext";
 import { ToastProvider } from "@client/components/ui";
 import { AdminAuthGuard } from "@client/components/AdminAuthGuard";
 import { AdminLayout } from "@client/components/AdminLayout";
-import { HomePage } from "@client/pages/HomePage";
+import { StoreHomePage } from "@client/pages/store/StoreHomePage";
+import { CatalogPage } from "@client/pages/store/CatalogPage";
+import { ProductDetailPage } from "@client/pages/store/ProductDetailPage";
+import { SearchPage } from "@client/pages/store/SearchPage";
+import { CartPage } from "@client/pages/store/CartPage";
+import { CheckoutPage } from "@client/pages/store/CheckoutPage";
+import { OrderSuccessPage } from "@client/pages/store/OrderSuccessPage";
+import { CustomPage } from "@client/pages/store/CustomPage";
+import { NotFoundPage } from "@client/pages/store/NotFoundPage";
 import { AdminSetupPage } from "@client/pages/AdminSetupPage";
 import { AdminLoginPage } from "@client/pages/AdminLoginPage";
 import { AdminSectionPage } from "@client/pages/admin/AdminSectionPage";
+import { ProductsListPage } from "@client/pages/admin/ProductsListPage";
+import { ProductFormPage } from "@client/pages/admin/ProductFormPage";
+import { CategoriesPage } from "@client/pages/admin/CategoriesPage";
 
 export function App() {
   return (
     <SiteConfigProvider>
-      <ToastProvider>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/admin/setup" element={<AdminSetupPage />} />
-          <Route path="/admin/login" element={<AdminLoginPage />} />
+      <CartProvider>
+        <ToastProvider>
+          <Routes>
+            {/* Public Storefront */}
+            <Route path="/" element={<StoreHomePage />} />
+            <Route
+              path="/phones"
+              element={
+                <CatalogPage
+                  productType="preowned_phone"
+                  title="Pre-Owned Phones"
+                />
+              }
+            />
+            <Route
+              path="/accessories"
+              element={
+                <CatalogPage productType="accessory" title="Accessories" />
+              }
+            />
+            <Route path="/product/:slug" element={<ProductDetailPage />} />
+            <Route path="/search" element={<SearchPage />} />
+            <Route path="/cart" element={<CartPage />} />
+            <Route path="/checkout" element={<CheckoutPage />} />
+            <Route path="/order/:orderNumber" element={<OrderSuccessPage />} />
+            <Route path="/p/:slug" element={<CustomPage />} />
+            <Route path="/pages/:slug" element={<CustomPage />} />
+            <Route path="/about" element={<CustomPage slugOverride="about" />} />
+            <Route
+              path="/contact"
+              element={<CustomPage slugOverride="contact" />}
+            />
 
-          <Route
-            path="/admin"
-            element={
-              <AdminAuthGuard>
-                <AdminLayout />
-              </AdminAuthGuard>
-            }
-          >
-            <Route
-              index
-              element={
-                <AdminSectionPage
-                  title="Dashboard"
-                  description="Overview of orders, repairs, and store activity."
-                />
-              }
-            />
-            <Route
-              path="orders"
-              element={
-                <AdminSectionPage
-                  title="Orders"
-                  description="View and fulfill customer orders."
-                />
-              }
-            />
-            <Route
-              path="products"
-              element={
-                <AdminSectionPage
-                  title="Products"
-                  description="Manage pre-owned phones and accessories."
-                />
-              }
-            />
-            <Route
-              path="repairs"
-              element={
-                <AdminSectionPage
-                  title="Repairs"
-                  description="Track repair bookings, quotes, and service statuses."
-                />
-              }
-            />
-            <Route
-              path="customers"
-              element={
-                <AdminSectionPage
-                  title="Customers"
-                  description="Browse customer profiles and contact details."
-                />
-              }
-            />
-            <Route
-              path="online-store"
-              element={
-                <AdminSectionPage
-                  title="Online Store"
-                  description="Manage pages, menus, banners, and SEO."
-                />
-              }
-            />
-            <Route
-              path="settings"
-              element={
-                <AdminSectionPage
-                  title="Settings"
-                  description="Configure branding, theme colors, contact info, and business rules."
-                />
-              }
-            />
-          </Route>
+            {/* Admin Auth */}
+            <Route path="/admin/setup" element={<AdminSetupPage />} />
+            <Route path="/admin/login" element={<AdminLoginPage />} />
 
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </ToastProvider>
+            {/* Protected Admin */}
+            <Route
+              path="/admin"
+              element={
+                <AdminAuthGuard>
+                  <AdminLayout />
+                </AdminAuthGuard>
+              }
+            >
+              <Route
+                index
+                element={
+                  <AdminSectionPage
+                    title="Dashboard"
+                    description="Overview of orders, repairs, and store activity."
+                  />
+                }
+              />
+              <Route
+                path="orders"
+                element={
+                  <AdminSectionPage
+                    title="Orders"
+                    description="View and fulfill customer orders."
+                  />
+                }
+              />
+              <Route path="products" element={<ProductsListPage />} />
+              <Route path="products/new" element={<ProductFormPage />} />
+              <Route path="products/categories" element={<CategoriesPage />} />
+              <Route path="products/:id" element={<ProductFormPage />} />
+              <Route
+                path="repairs"
+                element={
+                  <AdminSectionPage
+                    title="Repairs"
+                    description="Track repair bookings, quotes, and service statuses."
+                  />
+                }
+              />
+              <Route
+                path="customers"
+                element={
+                  <AdminSectionPage
+                    title="Customers"
+                    description="Browse customer profiles and contact details."
+                  />
+                }
+              />
+              <Route
+                path="online-store"
+                element={
+                  <AdminSectionPage
+                    title="Online Store"
+                    description="Manage pages, menus, banners, and SEO."
+                  />
+                }
+              />
+              <Route
+                path="settings"
+                element={
+                  <AdminSectionPage
+                    title="Settings"
+                    description="Configure branding, theme colors, contact info, and business rules."
+                  />
+                }
+              />
+            </Route>
+
+            {/* 404 */}
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </ToastProvider>
+      </CartProvider>
     </SiteConfigProvider>
   );
 }

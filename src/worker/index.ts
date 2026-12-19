@@ -3,9 +3,7 @@ import { cors } from "hono/cors";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { and, eq, sql } from "drizzle-orm";
 import {
-  DEFAULT_SITE_CONFIG,
   type HealthResponse,
-  type SiteConfig,
 } from "../shared/config";
 import { createDb } from "./db";
 import { admins, loginAttempts } from "./db/schema";
@@ -21,6 +19,10 @@ import {
   requireAdmin,
   type AppVariables,
 } from "./middleware/auth";
+import { productsRouter } from "./routes/products";
+import { categoriesRouter } from "./routes/categories";
+import { uploadsRouter } from "./routes/uploads";
+import { publicRouter } from "./routes/public";
 import type { Env } from "./types";
 
 const MAX_LOGIN_ATTEMPTS = 5;
@@ -43,12 +45,7 @@ app.get("/api/health", (c) => {
   return c.json(payload, 200);
 });
 
-app.get("/api/public/config", (c) => {
-  const config: SiteConfig = DEFAULT_SITE_CONFIG;
-  return c.json(config, 200, {
-    "Cache-Control": "public, max-age=60, s-maxage=300",
-  });
-});
+app.route("/api", publicRouter);
 
 async function countAdmins(d1: D1Database): Promise<number> {
   const db = createDb(d1);
@@ -332,8 +329,35 @@ app.post("/api/admin/logout", (c) => {
   return c.json({ ok: true }, 200);
 });
 
+app.route("/api/admin", productsRouter);
+app.route("/api/admin", categoriesRouter);
+app.route("/api/admin", uploadsRouter);
+
 app.all("/api/*", (c) => {
   return c.json({ error: "Not found" }, 404);
+});
+
+// Public R2 media streaming route (registered before SPA fallback).
+app.get("/media/*", async (c) => {
+  const key = c.req.path.replace(/^\/media\//, "");
+  if (!key || key.includes("..")) {
+    return c.json({ error: "Invalid media key" }, 400);
+  }
+
+  const object = await c.env.MEDIA.get(key);
+  if (!object) {
+    return c.json({ error: "Not found" }, 404);
+  }
+
+  const headers = new Headers();
+  object.writeHttpMetadata(headers);
+  if (!headers.get("Content-Type")) {
+    headers.set("Content-Type", "application/octet-stream");
+  }
+  headers.set("ETag", object.httpEtag);
+  headers.set("Cache-Control", "public, max-age=31536000, immutable");
+
+  return new Response(object.body, { status: 200, headers });
 });
 
 // SPA fallback: any non-API route (e.g. /admin, /admin/setup) serves the React app.

@@ -61,6 +61,7 @@ function applyThemeToDocument(theme: ThemeConfig): void {
   }
 
   root.style.setProperty("--font-sans", theme.fontSans);
+  root.style.setProperty("--radius", theme.borderRadius || "0.5rem");
 }
 
 function applyDocumentMetadata(config: SiteConfig): void {
