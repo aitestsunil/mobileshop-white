@@ -23,6 +23,8 @@ import { productsRouter } from "./routes/products";
 import { categoriesRouter } from "./routes/categories";
 import { uploadsRouter } from "./routes/uploads";
 import { publicRouter } from "./routes/public";
+import { repairsPublicRouter } from "./routes/repairsPublic";
+import { repairsAdminRouter } from "./routes/repairsAdmin";
 import type { Env } from "./types";
 
 const MAX_LOGIN_ATTEMPTS = 5;
@@ -46,6 +48,7 @@ app.get("/api/health", (c) => {
 });
 
 app.route("/api", publicRouter);
+app.route("/api", repairsPublicRouter);
 
 async function countAdmins(d1: D1Database): Promise<number> {
   const db = createDb(d1);
@@ -332,6 +335,7 @@ app.post("/api/admin/logout", (c) => {
 app.route("/api/admin", productsRouter);
 app.route("/api/admin", categoriesRouter);
 app.route("/api/admin", uploadsRouter);
+app.route("/api/admin", repairsAdminRouter);
 
 app.all("/api/*", (c) => {
   return c.json({ error: "Not found" }, 404);
