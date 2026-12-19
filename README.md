@@ -78,4 +78,18 @@ For production session signing security:
 - `GET /api/public/config` — Returns white-label branding, theme, contact, SEO, and footer configuration.
 - `GET /api/admin/setup/status` — Returns `{ needsSetup: boolean }`.
 - `POST /api/admin/setup` — One-time owner creation (PBKDF2-hashed password). Permanently returns `403` once an admin exists.
+
+---
+
+## Setting Up a New Shop
+
+To launch a brand-new shop from this white-label repository:
+
+1. **Fork or copy the repo** into your own GitHub account.
+2. **Create a D1 database and an R2 bucket** in the Cloudflare Dashboard, then update `database_name`, `database_id`, and `bucket_name` in `wrangler.toml`.
+3. **Add GitHub secrets** (`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`) under **Settings → Secrets and variables → Actions**.
+4. **Add `SESSION_SECRET`** in Cloudflare Workers → **Settings → Variables and Secrets**.
+5. **Deploy** by pushing to `main` (GitHub Actions automatically runs D1 migrations, builds, deploys, and registers the weekly Sunday 3 AM IST backup Cron Trigger).
+6. **Open `/admin/setup`** on your deployed URL to create the owner account.
+7. **Brand your shop** in **Admin → Online Store** (logo, dark logo, favicon, OG image, colors, Google Fonts, navigation menus, banners, and pages) and **Admin → Settings** (contact details, currency, GSTIN, prefixes, social links, SEO defaults, and WhatsApp message templates).
 - `GET /api/admin/me` — Returns the currently authenticated admin from the signed HttpOnly cookie.
