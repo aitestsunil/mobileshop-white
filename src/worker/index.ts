@@ -1,24 +1,32 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { getCookie, setCookie } from "hono/cookie";
-import { sql } from "drizzle-orm";
+import { deleteCookie, setCookie } from "hono/cookie";
+import { and, eq, sql } from "drizzle-orm";
 import {
   DEFAULT_SITE_CONFIG,
   type HealthResponse,
   type SiteConfig,
 } from "../shared/config";
 import { createDb } from "./db";
-import { admins } from "./db/schema";
+import { admins, loginAttempts } from "./db/schema";
 import {
   ADMIN_SESSION_COOKIE,
   createSessionToken,
   getSessionCookieOptions,
   hashPasswordPbkdf2,
-  verifySessionToken,
+  verifyPasswordPbkdf2,
 } from "./lib/auth";
+import {
+  getSessionSecret,
+  requireAdmin,
+  type AppVariables,
+} from "./middleware/auth";
 import type { Env } from "./types";
 
-const app = new Hono<{ Bindings: Env }>();
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOCK_DURATION_MS = 15 * 60 * 1000; // 15 minutes
+
+const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
 app.use("/api/*", cors());
 
@@ -50,6 +58,21 @@ async function countAdmins(d1: D1Database): Promise<number> {
   return Number(rows[0]?.count ?? 0);
 }
 
+function getClientIp(c: { req: { header: (name: string) => string | undefined } }): string {
+  const cfIp = c.req.header("cf-connecting-ip");
+  if (cfIp) return cfIp.trim();
+  const forwarded = c.req.header("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return "unknown";
+}
+
+// ============================================================================
+// Public Admin Endpoints (no session required)
+// ============================================================================
+
 app.get("/api/admin/setup/status", async (c) => {
   try {
     const count = await countAdmins(c.env.DB);
@@ -62,6 +85,14 @@ app.get("/api/admin/setup/status", async (c) => {
 
 app.post("/api/admin/setup", async (c) => {
   try {
+    const secret = getSessionSecret(c.env);
+    if (!secret) {
+      return c.json(
+        { error: "Server configuration error: SESSION_SECRET is not set." },
+        500,
+      );
+    }
+
     // Hard server-side lock: permanently disable setup once any admin exists.
     const existingCount = await countAdmins(c.env.DB);
     if (existingCount > 0) {
@@ -103,7 +134,6 @@ app.post("/api/admin/setup", async (c) => {
       createdAt: new Date().toISOString(),
     });
 
-    const secret = c.env.SESSION_SECRET ?? "change-me-in-cloudflare-secrets";
     const token = await createSessionToken(
       { sub: id, email, name, role: "owner" },
       secret,
@@ -128,27 +158,178 @@ app.post("/api/admin/setup", async (c) => {
   }
 });
 
-app.get("/api/admin/me", async (c) => {
-  const token = getCookie(c, ADMIN_SESSION_COOKIE);
-  if (!token) {
-    return c.json({ error: "Unauthorized" }, 401);
-  }
-  const secret = c.env.SESSION_SECRET ?? "change-me-in-cloudflare-secrets";
-  const session = await verifySessionToken(token, secret);
-  if (!session) {
-    return c.json({ error: "Unauthorized" }, 401);
-  }
-  return c.json(
-    {
-      admin: {
-        id: session.sub,
-        name: session.name,
-        email: session.email,
-        role: session.role,
+app.post("/api/admin/login", async (c) => {
+  try {
+    const secret = getSessionSecret(c.env);
+    if (!secret) {
+      return c.json(
+        { error: "Server configuration error: SESSION_SECRET is not set." },
+        500,
+      );
+    }
+
+    const body = (await c.req.json().catch(() => null)) as {
+      email?: unknown;
+      password?: unknown;
+    } | null;
+
+    const email =
+      typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+    const password = typeof body?.password === "string" ? body.password : "";
+
+    if (!email || !password) {
+      return c.json({ error: "Email and password are required." }, 400);
+    }
+
+    const ip = getClientIp(c);
+    const db = createDb(c.env.DB);
+    const now = Date.now();
+
+    // Check rate limit for (email, ip)
+    const existingAttempts = await db
+      .select()
+      .from(loginAttempts)
+      .where(and(eq(loginAttempts.email, email), eq(loginAttempts.ip, ip)))
+      .limit(1);
+
+    const attemptRow = existingAttempts[0];
+    if (attemptRow?.lockedUntil) {
+      const lockedUntilMs = Date.parse(attemptRow.lockedUntil);
+      if (Number.isFinite(lockedUntilMs) && lockedUntilMs > now) {
+        const minutesLeft = Math.ceil((lockedUntilMs - now) / 60_000);
+        return c.json(
+          {
+            error: `Too many failed login attempts. Try again in ${minutesLeft} minute${minutesLeft === 1 ? "" : "s"}.`,
+          },
+          429,
+        );
+      }
+    }
+
+    // Look up admin
+    const adminRows = await db
+      .select()
+      .from(admins)
+      .where(eq(admins.email, email))
+      .limit(1);
+
+    const admin = adminRows[0];
+    const validPassword =
+      admin && admin.active
+        ? await verifyPasswordPbkdf2(password, admin.passwordHash)
+        : false;
+
+    if (!admin || !admin.active || !validPassword) {
+      const nextAttempts =
+        attemptRow &&
+        (!attemptRow.lockedUntil || Date.parse(attemptRow.lockedUntil) <= now)
+          ? attemptRow.attempts + 1
+          : 1;
+      const shouldLock = nextAttempts >= MAX_LOGIN_ATTEMPTS;
+      const lockedUntil = shouldLock
+        ? new Date(now + LOCK_DURATION_MS).toISOString()
+        : null;
+
+      await db
+        .insert(loginAttempts)
+        .values({
+          email,
+          ip,
+          attempts: nextAttempts,
+          lockedUntil,
+        })
+        .onConflictDoUpdate({
+          target: [loginAttempts.email, loginAttempts.ip],
+          set: {
+            attempts: nextAttempts,
+            lockedUntil,
+          },
+        });
+
+      if (shouldLock) {
+        return c.json(
+          {
+            error:
+              "Too many failed login attempts. Account locked for 15 minutes.",
+          },
+          429,
+        );
+      }
+
+      return c.json({ error: "Invalid email or password." }, 401);
+    }
+
+    // Successful login: clear failed attempts for (email, ip)
+    if (attemptRow) {
+      await db
+        .delete(loginAttempts)
+        .where(and(eq(loginAttempts.email, email), eq(loginAttempts.ip, ip)));
+    }
+
+    const token = await createSessionToken(
+      {
+        sub: admin.id,
+        email: admin.email,
+        name: admin.name,
+        role: admin.role,
       },
-    },
-    200,
-  );
+      secret,
+    );
+    const isSecure = new URL(c.req.url).protocol === "https:";
+    setCookie(
+      c,
+      ADMIN_SESSION_COOKIE,
+      token,
+      getSessionCookieOptions(isSecure),
+    );
+
+    return c.json(
+      {
+        admin: {
+          id: admin.id,
+          name: admin.name,
+          email: admin.email,
+          role: admin.role,
+        },
+      },
+      200,
+    );
+  } catch (err) {
+    console.error("Admin login error:", err);
+    return c.json({ error: "Unable to sign in right now." }, 500);
+  }
+});
+
+// ============================================================================
+// Protected Admin Endpoints (requireAdmin middleware)
+// ============================================================================
+
+app.use("/api/admin/*", async (c, next) => {
+  const path = c.req.path;
+  if (
+    path === "/api/admin/login" ||
+    path === "/api/admin/setup" ||
+    path === "/api/admin/setup/status"
+  ) {
+    return next();
+  }
+  return requireAdmin(c, next);
+});
+
+app.get("/api/admin/me", (c) => {
+  const admin = c.get("admin");
+  return c.json({ admin }, 200);
+});
+
+app.post("/api/admin/logout", (c) => {
+  const isSecure = new URL(c.req.url).protocol === "https:";
+  deleteCookie(c, ADMIN_SESSION_COOKIE, {
+    path: "/",
+    httpOnly: true,
+    secure: isSecure,
+    sameSite: "Lax",
+  });
+  return c.json({ ok: true }, 200);
 });
 
 app.all("/api/*", (c) => {
