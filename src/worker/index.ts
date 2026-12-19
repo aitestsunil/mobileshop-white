@@ -155,4 +155,12 @@ app.all("/api/*", (c) => {
   return c.json({ error: "Not found" }, 404);
 });
 
+// SPA fallback: any non-API route (e.g. /admin, /admin/setup) serves the React app.
+app.get("*", async (c) => {
+  const assetRes = await c.env.ASSETS.fetch(c.req.raw);
+  if (assetRes.status !== 404) return assetRes;
+  const indexUrl = new URL("/index.html", c.req.url);
+  return c.env.ASSETS.fetch(new Request(indexUrl.toString(), { method: "GET" }));
+});
+
 export default app;
