@@ -178,6 +178,27 @@ export const orderItems = sqliteTable("order_items", {
   qty: integer("qty").notNull(),
 });
 
+export const orderStatusLog = sqliteTable("order_status_log", {
+  id: text("id").primaryKey(),
+  orderId: text("order_id")
+    .notNull()
+    .references(() => orders.id, { onDelete: "cascade" }),
+  status: text("status", {
+    enum: [
+      "pending",
+      "confirmed",
+      "packed",
+      "shipped",
+      "delivered",
+      "cancelled",
+    ],
+  }).notNull(),
+  note: text("note"),
+  createdAt: text("created_at")
+    .notNull()
+    .$defaultFn(() => new Date().toISOString()),
+});
+
 export const repairServices = sqliteTable("repair_services", {
   id: text("id").primaryKey(),
   brand: text("brand").notNull(),
@@ -325,7 +346,8 @@ export type SettingKey =
   | "social"
   | "features"
   | "repair_slots"
-  | "repair_templates";
+  | "repair_templates"
+  | "order_templates";
 
 export const settings = sqliteTable("settings", {
   key: text("key").$type<SettingKey>().primaryKey(),

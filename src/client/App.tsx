@@ -17,7 +17,12 @@ import { RepairWizardPage } from "@client/pages/store/RepairWizardPage";
 import { TrackRepairPage } from "@client/pages/store/TrackRepairPage";
 import { AdminSetupPage } from "@client/pages/AdminSetupPage";
 import { AdminLoginPage } from "@client/pages/AdminLoginPage";
-import { AdminSectionPage } from "@client/pages/admin/AdminSectionPage";
+import { DashboardPage } from "@client/pages/admin/DashboardPage";
+import { OrdersListPage } from "@client/pages/admin/OrdersListPage";
+import { OrderDetailPage } from "@client/pages/admin/OrderDetailPage";
+import { CustomersListPage } from "@client/pages/admin/CustomersListPage";
+import { OnlineStorePage } from "@client/pages/admin/OnlineStorePage";
+import { SettingsPage } from "@client/pages/admin/SettingsPage";
 import { ProductsListPage } from "@client/pages/admin/ProductsListPage";
 import { ProductFormPage } from "@client/pages/admin/ProductFormPage";
 import { CategoriesPage } from "@client/pages/admin/CategoriesPage";
@@ -77,24 +82,9 @@ export function App() {
                 </AdminAuthGuard>
               }
             >
-              <Route
-                index
-                element={
-                  <AdminSectionPage
-                    title="Dashboard"
-                    description="Overview of orders, repairs, and store activity."
-                  />
-                }
-              />
-              <Route
-                path="orders"
-                element={
-                  <AdminSectionPage
-                    title="Orders"
-                    description="View and fulfill customer orders."
-                  />
-                }
-              />
+              <Route index element={<DashboardPage />} />
+              <Route path="orders" element={<OrdersListPage />} />
+              <Route path="orders/:id" element={<OrderDetailPage />} />
               <Route path="products" element={<ProductsListPage />} />
               <Route path="products/new" element={<ProductFormPage />} />
               <Route path="products/categories" element={<CategoriesPage />} />
@@ -103,33 +93,9 @@ export function App() {
               <Route path="repairs/prices" element={<RepairPricesPage />} />
               <Route path="repairs/slots" element={<RepairSlotsPage />} />
               <Route path="repairs/:id" element={<RepairDetailPage />} />
-              <Route
-                path="customers"
-                element={
-                  <AdminSectionPage
-                    title="Customers"
-                    description="Browse customer profiles and contact details."
-                  />
-                }
-              />
-              <Route
-                path="online-store"
-                element={
-                  <AdminSectionPage
-                    title="Online Store"
-                    description="Manage pages, menus, banners, and SEO."
-                  />
-                }
-              />
-              <Route
-                path="settings"
-                element={
-                  <AdminSectionPage
-                    title="Settings"
-                    description="Configure branding, theme colors, contact info, and business rules."
-                  />
-                }
-              />
+              <Route path="customers" element={<CustomersListPage />} />
+              <Route path="online-store" element={<OnlineStorePage />} />
+              <Route path="settings" element={<SettingsPage />} />
             </Route>
 
             {/* 404 */}
