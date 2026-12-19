@@ -3,9 +3,7 @@ import { cors } from "hono/cors";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { and, eq, sql } from "drizzle-orm";
 import {
-  DEFAULT_SITE_CONFIG,
   type HealthResponse,
-  type SiteConfig,
 } from "../shared/config";
 import { createDb } from "./db";
 import { admins, loginAttempts } from "./db/schema";
@@ -24,6 +22,7 @@ import {
 import { productsRouter } from "./routes/products";
 import { categoriesRouter } from "./routes/categories";
 import { uploadsRouter } from "./routes/uploads";
+import { publicRouter } from "./routes/public";
 import type { Env } from "./types";
 
 const MAX_LOGIN_ATTEMPTS = 5;
@@ -46,12 +45,7 @@ app.get("/api/health", (c) => {
   return c.json(payload, 200);
 });
 
-app.get("/api/public/config", (c) => {
-  const config: SiteConfig = DEFAULT_SITE_CONFIG;
-  return c.json(config, 200, {
-    "Cache-Control": "public, max-age=60, s-maxage=300",
-  });
-});
+app.route("/api", publicRouter);
 
 async function countAdmins(d1: D1Database): Promise<number> {
   const db = createDb(d1);
