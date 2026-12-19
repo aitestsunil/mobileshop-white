@@ -21,7 +21,9 @@ import { DashboardPage } from "@client/pages/admin/DashboardPage";
 import { OrdersListPage } from "@client/pages/admin/OrdersListPage";
 import { OrderDetailPage } from "@client/pages/admin/OrderDetailPage";
 import { CustomersListPage } from "@client/pages/admin/CustomersListPage";
+import { CustomerDetailPage } from "@client/pages/admin/CustomerDetailPage";
 import { OnlineStorePage } from "@client/pages/admin/OnlineStorePage";
+import { PageEditorPage } from "@client/pages/admin/PageEditorPage";
 import { SettingsPage } from "@client/pages/admin/SettingsPage";
 import { ProductsListPage } from "@client/pages/admin/ProductsListPage";
 import { ProductFormPage } from "@client/pages/admin/ProductFormPage";
@@ -94,7 +96,9 @@ export function App() {
               <Route path="repairs/slots" element={<RepairSlotsPage />} />
               <Route path="repairs/:id" element={<RepairDetailPage />} />
               <Route path="customers" element={<CustomersListPage />} />
+              <Route path="customers/:id" element={<CustomerDetailPage />} />
               <Route path="online-store" element={<OnlineStorePage />} />
+              <Route path="online-store/pages/:id" element={<PageEditorPage />} />
               <Route path="settings" element={<SettingsPage />} />
             </Route>
 

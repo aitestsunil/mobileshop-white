@@ -131,6 +131,12 @@ export function RepairsListPage() {
         description="Manage repair bookings, statuses, pricing, and slots."
         actions={
           <>
+            <a
+              href="/api/admin/repairs/export"
+              className="rounded-lg border border-surface-border bg-surface-base px-3 py-2 text-xs font-semibold text-ink hover:bg-surface-muted"
+            >
+              Export CSV
+            </a>
             <Link
               to="/admin/repairs/prices"
               className="rounded-lg border border-surface-border bg-surface-base px-3 py-2 text-xs font-semibold text-ink hover:bg-surface-muted"

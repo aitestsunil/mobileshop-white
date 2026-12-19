@@ -8,6 +8,7 @@ import {
   orderStatusLog,
   orders,
   productImages,
+  products,
   settings,
 } from "../db/schema";
 import type { AppVariables } from "../middleware/auth";
@@ -69,6 +70,100 @@ ordersAdminRouter.get("/orders/export", async (c) => {
       "Content-Disposition": 'attachment; filename="orders.csv"',
     },
   });
+});
+
+// POST /api/admin/orders (manual in-shop order creation)
+ordersAdminRouter.post("/orders", async (c) => {
+  try {
+    const body = await c.req.json().catch(() => null);
+    const schema = z.object({
+      name: z.string().trim().min(2),
+      phone: z.string().trim().min(10).max(15),
+      paymentMethod: z.enum(["cod", "pay_at_shop"]).default("pay_at_shop"),
+      paymentStatus: z.enum(["unpaid", "paid"]).default("paid"),
+      notes: z.string().trim().max(500).optional(),
+      items: z.array(z.object({ productId: z.string().min(1), qty: z.number().int().min(1) })).min(1),
+    });
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? "Invalid order" }, 400);
+    }
+
+    const d = parsed.data;
+    const db = createDb(c.env.DB);
+    const dbProducts = await db
+      .select()
+      .from(products)
+      .where(inArray(products.id, d.items.map((i) => i.productId)));
+    const pMap = new Map(dbProducts.map((p) => [p.id, p]));
+
+    let subtotal = 0;
+    const lineItems: Array<{ product: typeof products.$inferSelect; qty: number }> = [];
+    for (const reqItem of d.items) {
+      const p = pMap.get(reqItem.productId);
+      if (!p) return c.json({ error: "Product not found." }, 400);
+      if (p.stock < reqItem.qty) return c.json({ error: `Insufficient stock for ${p.title}.` }, 400);
+      subtotal += p.price * reqItem.qty;
+      lineItems.push({ product: p, qty: reqItem.qty });
+    }
+
+    const bizRows = await db.select().from(settings).where(eq(settings.key, "business")).limit(1);
+    let prefix = "ORD-";
+    if (bizRows[0]?.value) {
+      try {
+        const biz = JSON.parse(bizRows[0].value) as { order_prefix?: string };
+        if (biz.order_prefix?.trim()) prefix = biz.order_prefix.trim();
+      } catch {
+        prefix = "ORD-";
+      }
+    }
+
+    const now = new Date().toISOString();
+    const existingCust = await db.select().from(customers).where(eq(customers.phone, d.phone)).limit(1);
+    const customerId = existingCust[0]?.id ?? crypto.randomUUID();
+    const orderId = crypto.randomUUID();
+    const orderNumber = `${prefix}${Date.now().toString().slice(-4)}${Math.floor(100 + Math.random() * 900)}`;
+
+    const batch: D1PreparedStatement[] = [];
+    if (!existingCust[0]) {
+      batch.push(
+        c.env.DB.prepare(
+          "INSERT INTO customers (id, name, phone, created_at) VALUES (?, ?, ?, ?)",
+        ).bind(customerId, d.name, d.phone, now),
+      );
+    }
+    batch.push(
+      c.env.DB.prepare(
+        "INSERT INTO orders (id, order_number, customer_id, status, payment_method, payment_status, subtotal, discount, total, notes, created_at) VALUES (?, ?, ?, 'confirmed', ?, ?, ?, 0, ?, ?, ?)",
+      ).bind(orderId, orderNumber, customerId, d.paymentMethod, d.paymentStatus, subtotal, subtotal, d.notes || null, now),
+      c.env.DB.prepare(
+        "INSERT INTO order_status_log (id, order_id, status, note, created_at) VALUES (?, ?, 'confirmed', 'In-shop manual order', ?)",
+      ).bind(crypto.randomUUID(), orderId, now),
+    );
+
+    for (const item of lineItems) {
+      batch.push(
+        c.env.DB.prepare(
+          "INSERT INTO order_items (id, order_id, product_id, title_snapshot, price, qty) VALUES (?, ?, ?, ?, ?, ?)",
+        ).bind(crypto.randomUUID(), orderId, item.product.id, item.product.title, item.product.price, item.qty),
+      );
+      const newStock = Math.max(0, item.product.stock - item.qty);
+      const markSold = item.product.type === "preowned_phone" && newStock === 0;
+      batch.push(
+        c.env.DB.prepare(
+          markSold
+            ? "UPDATE products SET stock = ?, status = 'sold', updated_at = ? WHERE id = ?"
+            : "UPDATE products SET stock = ?, updated_at = ? WHERE id = ?",
+        ).bind(newStock, now, item.product.id),
+      );
+    }
+
+    await c.env.DB.batch(batch);
+    return c.json({ id: orderId, orderNumber }, 201);
+  } catch (err) {
+    console.error("POST /api/admin/orders error:", err);
+    return c.json({ error: "Failed to create order." }, 500);
+  }
 });
 
 // GET /api/admin/orders

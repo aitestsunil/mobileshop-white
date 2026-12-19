@@ -23,3 +23,14 @@
     color: rgb(var(--color-ink));
   }
 }
+
+@media print {
+  body[data-print-size="80mm"] {
+    width: 80mm;
+    margin: 0 auto;
+    font-size: 11px;
+  }
+  body[data-print-size="a4"] {
+    font-size: 13px;
+  }
+}

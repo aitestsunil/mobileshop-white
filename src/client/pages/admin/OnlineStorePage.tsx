@@ -159,18 +159,25 @@ export function OnlineStorePage() {
       ) : null}
 
       {tab === "pages" ? (
-        <div className="overflow-hidden rounded-xl border border-surface-border bg-surface-base">
-          <ul className="divide-y divide-surface-border">
-            {pages.map((p) => (
-              <li key={p.id} className="flex items-center justify-between px-4 py-3 text-sm">
-                <div>
-                  <p className="font-semibold text-ink">{p.title}</p>
-                  <p className="text-xs text-ink-muted">/p/{p.slug}</p>
-                </div>
-                <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-medium capitalize text-ink-muted">{p.status}</span>
-              </li>
-            ))}
-          </ul>
+        <div className="space-y-3">
+          <div className="flex justify-end">
+            <a href="/admin/online-store/pages/new" className="rounded-lg bg-brand-primary px-4 py-2 text-xs font-semibold text-ink-inverse">
+              + New Page
+            </a>
+          </div>
+          <div className="overflow-hidden rounded-xl border border-surface-border bg-surface-base">
+            <ul className="divide-y divide-surface-border">
+              {pages.map((p) => (
+                <li key={p.id} className="flex items-center justify-between px-4 py-3 text-sm">
+                  <a href={`/admin/online-store/pages/${p.id}`} className="group">
+                    <p className="font-semibold text-ink group-hover:text-brand-primary">{p.title}</p>
+                    <p className="text-xs text-ink-muted">/p/{p.slug}</p>
+                  </a>
+                  <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-medium capitalize text-ink-muted">{p.status}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
       ) : null}
 

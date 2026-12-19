@@ -155,10 +155,23 @@ export function RepairDetailPage() {
             </Link>
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => {
+                document.body.setAttribute("data-print-size", "a4");
+                window.print();
+              }}
               className="rounded-lg border border-surface-border bg-surface-base px-3 py-2 text-xs font-semibold text-ink print:hidden"
             >
-              Print Job Sheet
+              Print A4
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                document.body.setAttribute("data-print-size", "80mm");
+                window.print();
+              }}
+              className="rounded-lg border border-surface-border bg-surface-base px-3 py-2 text-xs font-semibold text-ink print:hidden"
+            >
+              Print 80mm
             </button>
             {customer?.phone ? (
               <a

@@ -60,10 +60,10 @@ export function CustomersListPage() {
       ) : (
         <div className="space-y-3">
           {items.map((c) => (
-            <div key={c.id} className="rounded-xl border border-surface-border bg-surface-base p-4">
+            <div key={c.id} className="rounded-xl border border-surface-border bg-surface-base p-4 hover:bg-surface-muted/40">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <p className="text-sm font-bold text-ink">{c.name}</p>
+                  <a href={`/admin/customers/${c.id}`} className="text-sm font-bold text-brand-primary hover:underline">{c.name}</a>
                   <p className="text-xs text-ink-muted">
                     {c.phone} {c.email ? `· ${c.email}` : ""} {c.city ? `· ${c.city}` : ""}
                   </p>

@@ -3,7 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { createDb } from "../db";
 import { admins, banners, menus, pages, settings, type SettingKey } from "../db/schema";
-import { hashPasswordPbkdf2 } from "../lib/auth";
+import { hashPasswordPbkdf2, verifyPasswordPbkdf2 } from "../lib/auth";
 import { slugify } from "../lib/validation";
 import { requireOwner, type AppVariables } from "../middleware/auth";
 import type { Env } from "../types";
@@ -14,6 +14,28 @@ export const cmsAdminRouter = new Hono<{
 }>();
 
 // Protect all Online Store / Settings / Staff routes as owner-only
+cmsAdminRouter.post("/auth/change-password", async (c) => {
+  const admin = c.get("admin");
+  const body = await c.req.json().catch(() => null);
+  const schema = z.object({
+    currentPassword: z.string().min(1),
+    newPassword: z.string().min(8),
+  });
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.issues[0]?.message ?? "Invalid password" }, 400);
+  }
+  const db = createDb(c.env.DB);
+  const rows = await db.select().from(admins).where(eq(admins.id, admin.id)).limit(1);
+  const row = rows[0];
+  if (!row) return c.json({ error: "Account not found." }, 404);
+  const ok = await verifyPasswordPbkdf2(parsed.data.currentPassword, row.passwordHash);
+  if (!ok) return c.json({ error: "Current password is incorrect." }, 400);
+  const nextHash = await hashPasswordPbkdf2(parsed.data.newPassword);
+  await db.update(admins).set({ passwordHash: nextHash }).where(eq(admins.id, admin.id));
+  return c.json({ ok: true }, 200);
+});
+
 cmsAdminRouter.use("/settings*", requireOwner);
 cmsAdminRouter.use("/pages*", requireOwner);
 cmsAdminRouter.use("/menus*", requireOwner);

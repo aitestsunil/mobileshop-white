@@ -103,7 +103,8 @@ export function OrderDetailPage() {
         actions={
           <>
             <Link to="/admin/orders" className="rounded-lg border border-surface-border px-3 py-2 text-xs font-semibold print:hidden">Back</Link>
-            <button type="button" onClick={() => window.print()} className="rounded-lg border border-surface-border px-3 py-2 text-xs font-semibold print:hidden">Print Invoice</button>
+            <button type="button" onClick={() => { document.body.setAttribute("data-print-size", "a4"); window.print(); }} className="rounded-lg border border-surface-border px-3 py-2 text-xs font-semibold print:hidden">Print A4</button>
+            <button type="button" onClick={() => { document.body.setAttribute("data-print-size", "80mm"); window.print(); }} className="rounded-lg border border-surface-border px-3 py-2 text-xs font-semibold print:hidden">Print 80mm</button>
             {customer?.phone ? (
               <a href={whatsappLink(customer.phone, waMsg)} target="_blank" rel="noreferrer" className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white print:hidden">
                 WhatsApp Update
