@@ -126,9 +126,11 @@ export async function buildSeoData(env: Env, url: URL): Promise<SeoPayload> {
         .where(eq(productImages.productId, product.id))
         .limit(1);
       const imgUrl = imgs[0]?.r2Key ? `${origin}/media/${imgs[0].r2Key}` : defaultOg;
-      const seoTitle = `${product.title} | ${shopName}`;
+      const seoTitle = product.seoTitle?.trim() || `${product.title} | ${shopName}`;
       const seoDesc = (
-        product.description || `${product.title} available at ${shopName}.`
+        product.seoDescription?.trim() ||
+        product.description ||
+        `${product.title} available at ${shopName}.`
       ).slice(0, 160);
 
       title = seoTitle;

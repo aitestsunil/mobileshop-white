@@ -69,6 +69,8 @@ export const products = sqliteTable(
     warrantyMonths: integer("warranty_months").notNull().default(0),
     /** Admin-only field; never expose in public API responses */
     imei: text("imei"),
+    seoTitle: text("seo_title"),
+    seoDescription: text("seo_description"),
     status: text("status", { enum: ["draft", "active", "sold"] })
       .notNull()
       .default("draft"),
