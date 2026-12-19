@@ -287,6 +287,22 @@ export const repairStatusLog = sqliteTable("repair_status_log", {
     .$defaultFn(() => new Date().toISOString()),
 });
 
+export const loginAttempts = sqliteTable(
+  "login_attempts",
+  {
+    email: text("email").notNull(),
+    ip: text("ip").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    lockedUntil: text("locked_until"),
+  },
+  (table) => ({
+    emailIpUniqueIdx: uniqueIndex("login_attempts_email_ip_idx").on(
+      table.email,
+      table.ip,
+    ),
+  }),
+);
+
 // ============================================================================
 // White-Label CMS & Settings Tables
 // ============================================================================
