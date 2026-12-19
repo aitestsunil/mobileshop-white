@@ -87,13 +87,13 @@ export function OrderDetailPage() {
 
   const { order, customer, items, logs, templates } = data;
   const tpl =
-    templates[order.status] ??
-    `Hi {name}, your order {code} at {shop_name} is now ${order.status}. Total: {price}.`;
+    templates[order.status]?.trim() ||
+    `Hi {{name}}, your order {{order}} at {{shop}} is now ${order.status}. Total: {{total}}.`;
   const waMsg = tpl
-    .replace(/\{name\}/g, customer?.name ?? "Customer")
-    .replace(/\{code\}/g, order.orderNumber)
-    .replace(/\{shop_name\}/g, config.shopName)
-    .replace(/\{price\}/g, formatINR(order.total));
+    .replace(/\{\{name\}\}|\{name\}/g, customer?.name ?? "Customer")
+    .replace(/\{\{order\}\}|\{\{code\}\}|\{code\}/g, order.orderNumber)
+    .replace(/\{\{shop\}\}|\{\{shop_name\}\}|\{shop_name\}/g, config.shopName)
+    .replace(/\{\{total\}\}|\{\{price\}\}|\{price\}/g, formatINR(order.total));
 
   return (
     <div className="space-y-6">

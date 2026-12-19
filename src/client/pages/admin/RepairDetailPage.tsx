@@ -130,7 +130,7 @@ export function RepairDetailPage() {
   const balancePaise = Math.max(0, totalPaise - (booking.advancePaid ?? 0));
   const trackUrl = `${window.location.origin}/track?code=${encodeURIComponent(booking.bookingCode)}`;
   const rawTpl =
-    templates[booking.status] ??
+    templates[booking.status]?.trim() ||
     `Hi {{name}}, update on your repair {{code}} for {{device}} at {{shop}}. Status: ${booking.status}. Track: {{track_url}}`;
   const waMessage = rawTpl
     .replace(/\{\{name\}\}/g, customer?.name ?? "Customer")

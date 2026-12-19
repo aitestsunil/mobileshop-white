@@ -220,23 +220,67 @@ export function SettingsPage() {
 
       {tab === "templates" ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <div className="space-y-3 rounded-xl border border-surface-border bg-surface-base p-5">
-            <h2 className="text-sm font-bold text-ink">Repair WhatsApp Templates</h2>
-            {["booked", "received", "diagnosing", "awaiting_approval", "repairing", "ready", "delivered", "cancelled"].map((s) => (
-              <FormField key={s} id={`rt-${s}`} label={s.replace(/_/g, " ")}>
-                <textarea id={`rt-${s}`} rows={2} value={repairTpl[s] ?? ""} onChange={(e) => setRepairTpl({ ...repairTpl, [s]: e.target.value })} className="w-full rounded-lg border border-surface-border px-3 py-1.5 text-xs" />
-              </FormField>
-            ))}
+          <div className="space-y-4 rounded-xl border border-surface-border bg-surface-base p-5">
+            <div>
+              <h2 className="text-sm font-bold text-ink">Repair WhatsApp Templates</h2>
+              <p className="mt-0.5 text-[11px] text-ink-muted">
+                Placeholders: {"{{name}}"}, {"{{code}}"}, {"{{device}}"}, {"{{shop}}"}, {"{{price}}"}, {"{{track_url}}"}
+              </p>
+            </div>
+            {["booked", "received", "diagnosing", "awaiting_approval", "repairing", "ready", "delivered", "cancelled"].map((s) => {
+              const raw = repairTpl[s] ?? "";
+              const preview = raw
+                .replace(/\{\{name\}\}/g, "Rahul")
+                .replace(/\{\{code\}\}/g, "REP-1042")
+                .replace(/\{\{device\}\}/g, "iPhone 14 Pro")
+                .replace(/\{\{shop\}\}/g, "Your Shop")
+                .replace(/\{\{price\}\}/g, "₹4,999")
+                .replace(/\{\{track_url\}\}/g, `${window.location.origin}/track?code=REP-1042`);
+              return (
+                <div key={s} className="space-y-1.5">
+                  <FormField id={`rt-${s}`} label={s.replace(/_/g, " ")}>
+                    <textarea id={`rt-${s}`} rows={2} value={raw} onChange={(e) => setRepairTpl({ ...repairTpl, [s]: e.target.value })} className="w-full rounded-lg border border-surface-border px-3 py-1.5 text-xs" />
+                  </FormField>
+                  {raw.trim() ? (
+                    <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-[11px] text-emerald-950">
+                      <span className="font-semibold text-emerald-700">Preview: </span>
+                      {preview}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
             <button type="button" onClick={() => void saveSetting("repair_templates", repairTpl)} className="rounded-lg bg-brand-primary px-4 py-2 text-xs font-semibold text-ink-inverse">Save Repair Templates</button>
           </div>
 
-          <div className="space-y-3 rounded-xl border border-surface-border bg-surface-base p-5">
-            <h2 className="text-sm font-bold text-ink">Order WhatsApp Templates</h2>
-            {["pending", "confirmed", "packed", "shipped", "delivered", "cancelled"].map((s) => (
-              <FormField key={s} id={`ot-${s}`} label={s}>
-                <textarea id={`ot-${s}`} rows={2} value={orderTpl[s] ?? ""} onChange={(e) => setOrderTpl({ ...orderTpl, [s]: e.target.value })} className="w-full rounded-lg border border-surface-border px-3 py-1.5 text-xs" />
-              </FormField>
-            ))}
+          <div className="space-y-4 rounded-xl border border-surface-border bg-surface-base p-5">
+            <div>
+              <h2 className="text-sm font-bold text-ink">Order WhatsApp Templates</h2>
+              <p className="mt-0.5 text-[11px] text-ink-muted">
+                Placeholders: {"{{name}}"}, {"{{order}}"}, {"{{shop}}"}, {"{{total}}"}
+              </p>
+            </div>
+            {["pending", "confirmed", "packed", "shipped", "delivered", "cancelled"].map((s) => {
+              const raw = orderTpl[s] ?? "";
+              const preview = raw
+                .replace(/\{\{name\}\}/g, "Priya")
+                .replace(/\{\{order\}\}/g, "ORD-2048")
+                .replace(/\{\{shop\}\}/g, "Your Shop")
+                .replace(/\{\{total\}\}/g, "₹12,499");
+              return (
+                <div key={s} className="space-y-1.5">
+                  <FormField id={`ot-${s}`} label={s}>
+                    <textarea id={`ot-${s}`} rows={2} value={raw} onChange={(e) => setOrderTpl({ ...orderTpl, [s]: e.target.value })} className="w-full rounded-lg border border-surface-border px-3 py-1.5 text-xs" />
+                  </FormField>
+                  {raw.trim() ? (
+                    <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-[11px] text-emerald-950">
+                      <span className="font-semibold text-emerald-700">Preview: </span>
+                      {preview}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
             <button type="button" onClick={() => void saveSetting("order_templates", orderTpl)} className="rounded-lg bg-brand-primary px-4 py-2 text-xs font-semibold text-ink-inverse">Save Order Templates</button>
           </div>
         </div>

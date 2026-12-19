@@ -142,6 +142,73 @@ function ImageUploadBox({
   );
 }
 
+function SortableBannerItem({
+  banner,
+  onToggle,
+  onDelete,
+}: {
+  banner: BannerRow;
+  onToggle: () => void;
+  onDelete: () => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition } =
+    useSortable({ id: banner.id });
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+  return (
+    <li
+      ref={setNodeRef}
+      style={style}
+      className="flex flex-wrap items-center justify-between gap-2 bg-surface-base px-4 py-3 text-sm"
+    >
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          {...attributes}
+          {...listeners}
+          className="cursor-grab touch-none px-1 text-ink-muted hover:text-ink"
+          aria-label="Drag to reorder banner"
+        >
+          &#x2630;
+        </button>
+        {banner.imageKey ? (
+          <img
+            src={`/media/${banner.imageKey}`}
+            alt=""
+            className="h-10 w-10 rounded object-cover"
+          />
+        ) : null}
+        <div>
+          <p className="font-semibold text-ink">{banner.title}</p>
+          <p className="text-xs text-ink-muted">{banner.placement}</p>
+        </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onToggle}
+          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+            banner.active
+              ? "bg-emerald-50 text-emerald-700"
+              : "bg-surface-muted text-ink-muted"
+          }`}
+        >
+          {banner.active ? "Active" : "Paused"}
+        </button>
+        <button
+          type="button"
+          onClick={onDelete}
+          className="text-xs font-medium text-red-600"
+        >
+          Delete
+        </button>
+      </div>
+    </li>
+  );
+}
+
 export function OnlineStorePage() {
   const { admin } = useAdminAuth();
   const { showToast } = useToast();
@@ -279,6 +346,36 @@ export function OnlineStorePage() {
       const newIdx = prev.findIndex((i) => i._id === over.id);
       return arrayMove(prev, oldIdx, newIdx);
     });
+  }
+
+  async function handleBannerDragEnd(event: DragEndEvent) {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const oldIdx = banners.findIndex((b) => b.id === active.id);
+    const newIdx = banners.findIndex((b) => b.id === over.id);
+    if (oldIdx < 0 || newIdx < 0) return;
+
+    const prev = banners;
+    const reordered = arrayMove(banners, oldIdx, newIdx);
+    setBanners(reordered);
+
+    try {
+      await Promise.all(
+        reordered.map((b, idx) =>
+          fetch(`/api/admin/banners/${b.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sortOrder: idx }),
+          }).then((r) => {
+            if (!r.ok) throw new Error("Failed to save order");
+          }),
+        ),
+      );
+      showToast("Banner order saved.", "success");
+    } catch {
+      setBanners(prev);
+      showToast("Failed to save banner order.", "error");
+    }
   }
 
   async function handleAddBanner(e: FormEvent) {
@@ -490,25 +587,20 @@ export function OnlineStorePage() {
           </form>
 
           <div className="overflow-hidden rounded-xl border border-surface-border bg-surface-base">
-            <ul className="divide-y divide-surface-border">
-              {banners.map((b) => (
-                <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
-                  <div className="flex items-center gap-3">
-                    {b.imageKey ? <img src={`/media/${b.imageKey}`} alt="" className="h-10 w-10 rounded object-cover" /> : null}
-                    <div>
-                      <p className="font-semibold text-ink">{b.title}</p>
-                      <p className="text-xs text-ink-muted">{b.placement}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button type="button" onClick={() => void toggleBannerActive(b)} className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${b.active ? "bg-emerald-50 text-emerald-700" : "bg-surface-muted text-ink-muted"}`}>
-                      {b.active ? "Active" : "Paused"}
-                    </button>
-                    <button type="button" onClick={() => void deleteBanner(b.id)} className="text-xs font-medium text-red-600">Delete</button>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(e) => void handleBannerDragEnd(e)}>
+              <SortableContext items={banners.map((b) => b.id)} strategy={verticalListSortingStrategy}>
+                <ul className="divide-y divide-surface-border">
+                  {banners.map((b) => (
+                    <SortableBannerItem
+                      key={b.id}
+                      banner={b}
+                      onToggle={() => void toggleBannerActive(b)}
+                      onDelete={() => void deleteBanner(b.id)}
+                    />
+                  ))}
+                </ul>
+              </SortableContext>
+            </DndContext>
           </div>
         </div>
       ) : null}
