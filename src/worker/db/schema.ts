@@ -248,6 +248,15 @@ export const repairBookings = sqliteTable(
     quotedPrice: integer("quoted_price"),
     /** Final price in integer paise */
     finalPrice: integer("final_price"),
+    /** Advance paid in integer paise */
+    advancePaid: integer("advance_paid").notNull().default(0),
+    pickupAddress: text("pickup_address"),
+    deviceColor: text("device_color"),
+    /** Admin-only field; never expose in public API responses */
+    devicePasswordNote: text("device_password_note"),
+    estimatedReadyAt: text("estimated_ready_at"),
+    deliveredAt: text("delivered_at"),
+    cancelReason: text("cancel_reason"),
     technicianNotes: text("technician_notes"),
     createdAt: text("created_at")
       .notNull()
@@ -314,7 +323,9 @@ export type SettingKey =
   | "business"
   | "seo"
   | "social"
-  | "features";
+  | "features"
+  | "repair_slots"
+  | "repair_templates";
 
 export const settings = sqliteTable("settings", {
   key: text("key").$type<SettingKey>().primaryKey(),
