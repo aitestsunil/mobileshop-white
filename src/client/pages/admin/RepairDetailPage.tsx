@@ -130,7 +130,7 @@ export function RepairDetailPage() {
   const balancePaise = Math.max(0, totalPaise - (booking.advancePaid ?? 0));
   const trackUrl = `${window.location.origin}/track?code=${encodeURIComponent(booking.bookingCode)}`;
   const rawTpl =
-    templates[booking.status] ??
+    templates[booking.status]?.trim() ||
     `Hi {{name}}, update on your repair {{code}} for {{device}} at {{shop}}. Status: ${booking.status}. Track: {{track_url}}`;
   const waMessage = rawTpl
     .replace(/\{\{name\}\}/g, customer?.name ?? "Customer")
@@ -155,10 +155,23 @@ export function RepairDetailPage() {
             </Link>
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => {
+                document.body.setAttribute("data-print-size", "a4");
+                window.print();
+              }}
               className="rounded-lg border border-surface-border bg-surface-base px-3 py-2 text-xs font-semibold text-ink print:hidden"
             >
-              Print Job Sheet
+              Print A4
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                document.body.setAttribute("data-print-size", "80mm");
+                window.print();
+              }}
+              className="rounded-lg border border-surface-border bg-surface-base px-3 py-2 text-xs font-semibold text-ink print:hidden"
+            >
+              Print 80mm
             </button>
             {customer?.phone ? (
               <a

@@ -20,8 +20,11 @@ import { AdminLoginPage } from "@client/pages/AdminLoginPage";
 import { DashboardPage } from "@client/pages/admin/DashboardPage";
 import { OrdersListPage } from "@client/pages/admin/OrdersListPage";
 import { OrderDetailPage } from "@client/pages/admin/OrderDetailPage";
+import { NewOrderPage } from "@client/pages/admin/NewOrderPage";
 import { CustomersListPage } from "@client/pages/admin/CustomersListPage";
+import { CustomerDetailPage } from "@client/pages/admin/CustomerDetailPage";
 import { OnlineStorePage } from "@client/pages/admin/OnlineStorePage";
+import { PageEditorPage } from "@client/pages/admin/PageEditorPage";
 import { SettingsPage } from "@client/pages/admin/SettingsPage";
 import { ProductsListPage } from "@client/pages/admin/ProductsListPage";
 import { ProductFormPage } from "@client/pages/admin/ProductFormPage";
@@ -84,6 +87,7 @@ export function App() {
             >
               <Route index element={<DashboardPage />} />
               <Route path="orders" element={<OrdersListPage />} />
+              <Route path="orders/new" element={<NewOrderPage />} />
               <Route path="orders/:id" element={<OrderDetailPage />} />
               <Route path="products" element={<ProductsListPage />} />
               <Route path="products/new" element={<ProductFormPage />} />
@@ -94,7 +98,9 @@ export function App() {
               <Route path="repairs/slots" element={<RepairSlotsPage />} />
               <Route path="repairs/:id" element={<RepairDetailPage />} />
               <Route path="customers" element={<CustomersListPage />} />
+              <Route path="customers/:id" element={<CustomerDetailPage />} />
               <Route path="online-store" element={<OnlineStorePage />} />
+              <Route path="online-store/pages/:id" element={<PageEditorPage />} />
               <Route path="settings" element={<SettingsPage />} />
             </Route>
 

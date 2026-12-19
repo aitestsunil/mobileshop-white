@@ -87,13 +87,13 @@ export function OrderDetailPage() {
 
   const { order, customer, items, logs, templates } = data;
   const tpl =
-    templates[order.status] ??
-    `Hi {name}, your order {code} at {shop_name} is now ${order.status}. Total: {price}.`;
+    templates[order.status]?.trim() ||
+    `Hi {{name}}, your order {{order}} at {{shop}} is now ${order.status}. Total: {{total}}.`;
   const waMsg = tpl
-    .replace(/\{name\}/g, customer?.name ?? "Customer")
-    .replace(/\{code\}/g, order.orderNumber)
-    .replace(/\{shop_name\}/g, config.shopName)
-    .replace(/\{price\}/g, formatINR(order.total));
+    .replace(/\{\{name\}\}|\{name\}/g, customer?.name ?? "Customer")
+    .replace(/\{\{order\}\}|\{\{code\}\}|\{code\}/g, order.orderNumber)
+    .replace(/\{\{shop\}\}|\{\{shop_name\}\}|\{shop_name\}/g, config.shopName)
+    .replace(/\{\{total\}\}|\{\{price\}\}|\{price\}/g, formatINR(order.total));
 
   return (
     <div className="space-y-6">
@@ -103,7 +103,8 @@ export function OrderDetailPage() {
         actions={
           <>
             <Link to="/admin/orders" className="rounded-lg border border-surface-border px-3 py-2 text-xs font-semibold print:hidden">Back</Link>
-            <button type="button" onClick={() => window.print()} className="rounded-lg border border-surface-border px-3 py-2 text-xs font-semibold print:hidden">Print Invoice</button>
+            <button type="button" onClick={() => { document.body.setAttribute("data-print-size", "a4"); window.print(); }} className="rounded-lg border border-surface-border px-3 py-2 text-xs font-semibold print:hidden">Print A4</button>
+            <button type="button" onClick={() => { document.body.setAttribute("data-print-size", "80mm"); window.print(); }} className="rounded-lg border border-surface-border px-3 py-2 text-xs font-semibold print:hidden">Print 80mm</button>
             {customer?.phone ? (
               <a href={whatsappLink(customer.phone, waMsg)} target="_blank" rel="noreferrer" className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white print:hidden">
                 WhatsApp Update

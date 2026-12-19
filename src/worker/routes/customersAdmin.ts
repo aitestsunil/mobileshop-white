@@ -13,11 +13,19 @@ export const customersAdminRouter = new Hono<{
 
 // CSV export
 customersAdminRouter.get("/customers/export", async (c) => {
+  const from = c.req.query("from")?.trim() ?? "";
+  const to = c.req.query("to")?.trim() ?? "";
   const db = createDb(c.env.DB);
   const rows = await db.select().from(customers).orderBy(desc(customers.createdAt));
+  const filtered = rows.filter((r) => {
+    const date = r.createdAt.slice(0, 10);
+    if (from && date < from) return false;
+    if (to && date > to) return false;
+    return true;
+  });
   const lines = [
     "name,phone,email,address,city,pincode,created_at",
-    ...rows.map((r) =>
+    ...filtered.map((r) =>
       [r.name, r.phone, r.email ?? "", r.address ?? "", r.city ?? "", r.pincode ?? "", r.createdAt.slice(0, 10)]
         .map((v) => `"${String(v).replace(/"/g, '""')}"`)
         .join(","),

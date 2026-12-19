@@ -23,6 +23,8 @@ export function OrdersListPage() {
 
   const [status, setStatus] = useState("all");
   const [search, setSearch] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [items, setItems] = useState<OrderRow[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
@@ -33,6 +35,8 @@ export function OrdersListPage() {
       const params = new URLSearchParams();
       if (status !== "all") params.set("status", status);
       if (search.trim()) params.set("search", search.trim());
+      if (fromDate) params.set("from", fromDate);
+      if (toDate) params.set("to", toDate);
       const res = await fetch(`/api/admin/orders?${params.toString()}`);
       const data = (await res.json()) as {
         items?: OrderRow[];
@@ -47,7 +51,7 @@ export function OrdersListPage() {
     } finally {
       setLoading(false);
     }
-  }, [status, search, showToast]);
+  }, [status, search, fromDate, toDate, showToast]);
 
   useEffect(() => {
     void load();
@@ -59,22 +63,44 @@ export function OrdersListPage() {
         title="Orders"
         description="Track, fulfill, and invoice customer orders."
         actions={
-          <a
-            href="/api/admin/orders/export"
-            className="rounded-lg border border-surface-border bg-surface-base px-3.5 py-2 text-xs font-semibold text-ink hover:bg-surface-muted"
-          >
-            Export CSV
-          </a>
+          <>
+            <a
+              href={`/api/admin/orders/export?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`}
+              className="rounded-lg border border-surface-border bg-surface-base px-3.5 py-2 text-xs font-semibold text-ink hover:bg-surface-muted"
+            >
+              Export CSV
+            </a>
+            <a
+              href="/admin/orders/new"
+              className="rounded-lg bg-brand-primary px-3.5 py-2 text-xs font-semibold text-ink-inverse hover:bg-brand-primary-hover"
+            >
+              New Order
+            </a>
+          </>
         }
       />
 
-      <div className="mb-4">
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row">
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search order #, name, or phone..."
-          className="w-full rounded-lg border border-surface-border bg-surface-base px-3.5 py-2 text-sm sm:max-w-sm"
+          className="w-full rounded-lg border border-surface-border bg-surface-base px-3.5 py-2 text-sm sm:flex-1"
+        />
+        <input
+          type="date"
+          aria-label="From date"
+          value={fromDate}
+          onChange={(e) => setFromDate(e.target.value)}
+          className="rounded-lg border border-surface-border bg-surface-base px-3 py-2 text-sm"
+        />
+        <input
+          type="date"
+          aria-label="To date"
+          value={toDate}
+          onChange={(e) => setToDate(e.target.value)}
+          className="rounded-lg border border-surface-border bg-surface-base px-3 py-2 text-sm"
         />
       </div>
 

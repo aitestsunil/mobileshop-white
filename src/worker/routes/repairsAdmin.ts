@@ -40,6 +40,58 @@ const ISSUE_VALUES = [
   "other",
 ] as const;
 
+// CSV export for repair bookings (must be before /repairs/:id)
+repairsAdminRouter.get("/repairs/export", async (c) => {
+  const from = c.req.query("from")?.trim() ?? "";
+  const to = c.req.query("to")?.trim() ?? "";
+  const db = createDb(c.env.DB);
+  const rows = await db
+    .select({
+      booking: repairBookings,
+      customerName: customers.name,
+      customerPhone: customers.phone,
+    })
+    .from(repairBookings)
+    .innerJoin(customers, eq(repairBookings.customerId, customers.id))
+    .orderBy(desc(repairBookings.createdAt));
+
+  const filtered = rows.filter((r) => {
+    const date = r.booking.createdAt.slice(0, 10);
+    if (from && date < from) return false;
+    if (to && date > to) return false;
+    return true;
+  });
+
+  const lines = [
+    "booking_code,date,customer,phone,brand,model,issue,service_type,status,quoted_rupees,final_rupees,advance_rupees",
+    ...filtered.map((r) =>
+      [
+        r.booking.bookingCode,
+        r.booking.createdAt.slice(0, 10),
+        r.customerName,
+        r.customerPhone,
+        r.booking.brand,
+        r.booking.model,
+        r.booking.issue,
+        r.booking.serviceType,
+        r.booking.status,
+        r.booking.quotedPrice != null ? String(r.booking.quotedPrice / 100) : "",
+        r.booking.finalPrice != null ? String(r.booking.finalPrice / 100) : "",
+        String((r.booking.advancePaid ?? 0) / 100),
+      ]
+        .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+        .join(","),
+    ),
+  ];
+  return new Response(lines.join("\n"), {
+    status: 200,
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": 'attachment; filename="repairs.csv"',
+    },
+  });
+});
+
 // GET /api/admin/repairs/prices (must be before /repairs/:id)
 repairsAdminRouter.get("/repairs/prices", async (c) => {
   try {

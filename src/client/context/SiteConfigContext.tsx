@@ -62,6 +62,22 @@ function applyThemeToDocument(theme: ThemeConfig): void {
 
   root.style.setProperty("--font-sans", theme.fontSans);
   root.style.setProperty("--radius", theme.borderRadius || "0.5rem");
+
+  // Dynamically load selected Google Font if recognized
+  const fontName = theme.fontSans.split(",")[0]?.replace(/['"]/g, "").trim();
+  const googleFonts = ["Inter", "Poppins", "DM Sans", "Plus Jakarta Sans", "Nunito"];
+  if (fontName && googleFonts.includes(fontName)) {
+    const id = "ms-google-font";
+    let link = document.getElementById(id) as HTMLLinkElement | null;
+    if (!link) {
+      link = document.createElement("link");
+      link.id = id;
+      link.rel = "stylesheet";
+      document.head.appendChild(link);
+    }
+    const familyParam = encodeURIComponent(fontName).replace(/%20/g, "+");
+    link.href = `https://fonts.googleapis.com/css2?family=${familyParam}:wght@400;500;600;700&display=swap`;
+  }
 }
 
 function applyDocumentMetadata(config: SiteConfig): void {

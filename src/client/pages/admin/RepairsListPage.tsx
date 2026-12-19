@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  TouchSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import { CSS } from "@dnd-kit/utilities";
+import {
   EmptyState,
   FormField,
   Modal,
@@ -38,6 +51,68 @@ const STATUSES = [
   "cancelled",
 ] as const;
 
+function BoardColumn({
+  id,
+  title,
+  count,
+  children,
+}: {
+  id: string;
+  title: string;
+  count: number;
+  children: React.ReactNode;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id });
+  return (
+    <div
+      ref={setNodeRef}
+      className={`w-64 shrink-0 rounded-xl border p-3 transition-colors ${
+        isOver
+          ? "border-brand-primary bg-brand-primary/5"
+          : "border-surface-border bg-surface-muted"
+      }`}
+    >
+      <p className="mb-2 text-xs font-bold uppercase text-ink-muted">
+        {title} ({count})
+      </p>
+      <div className="min-h-[80px] space-y-2">{children}</div>
+    </div>
+  );
+}
+
+function BoardCard({
+  row,
+  onOpen,
+}: {
+  row: RepairRow;
+  onOpen: () => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, isDragging } =
+    useDraggable({ id: row.id });
+  const style = {
+    transform: CSS.Translate.toString(transform),
+    opacity: isDragging ? 0.4 : 1,
+  };
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      {...listeners}
+      {...attributes}
+      onClick={onOpen}
+      className="cursor-grab touch-pan-x rounded-lg border border-surface-border bg-surface-base p-3 shadow-sm active:cursor-grabbing"
+    >
+      <p className="text-[11px] font-semibold text-brand-primary">
+        {row.bookingCode}
+      </p>
+      <p className="text-xs font-bold text-ink">
+        {row.brand} {row.model}
+      </p>
+      <p className="text-[11px] text-ink-muted">{row.customerName}</p>
+    </div>
+  );
+}
+
 export function RepairsListPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -58,6 +133,80 @@ export function RepairsListPage() {
   const [wIssue, setWIssue] = useState("screen");
   const [wQuote, setWQuote] = useState("");
   const [creating, setCreating] = useState(false);
+
+  const [activeCard, setActiveCard] = useState<RepairRow | null>(null);
+  const [pendingMove, setPendingMove] = useState<{
+    row: RepairRow;
+    toStatus: string;
+  } | null>(null);
+  const [moveNote, setMoveNote] = useState("");
+  const [moving, setMoving] = useState(false);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 5 } }),
+  );
+
+  function handleDragStart(event: DragStartEvent) {
+    const found = items.find((i) => i.id === event.active.id);
+    if (found) setActiveCard(found);
+  }
+
+  function handleDragEnd(event: DragEndEvent) {
+    setActiveCard(null);
+    const { active, over } = event;
+    if (!over) return;
+    const toStatus = String(over.id);
+    const row = items.find((i) => i.id === active.id);
+    if (!row || row.status === toStatus) return;
+    setMoveNote("");
+    setPendingMove({ row, toStatus });
+  }
+
+  async function confirmBoardMove() {
+    if (!pendingMove) return;
+    const { row, toStatus } = pendingMove;
+    const prevItems = items;
+    const prevCounts = counts;
+    const noteText = moveNote.trim();
+
+    setMoving(true);
+    setPendingMove(null);
+    setItems((curr) =>
+      curr.map((i) => (i.id === row.id ? { ...i, status: toStatus } : i)),
+    );
+    setCounts((curr) => ({
+      ...curr,
+      [row.status]: Math.max(0, (curr[row.status] ?? 1) - 1),
+      [toStatus]: (curr[toStatus] ?? 0) + 1,
+    }));
+
+    try {
+      const res = await fetch(`/api/admin/repairs/${row.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: toStatus,
+          note: noteText,
+        }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? "Failed to update status");
+      }
+      showToast(
+        `Moved ${row.bookingCode} to ${toStatus.replace(/_/g, " ")}.`,
+        "success",
+      );
+    } catch (err) {
+      setItems(prevItems);
+      setCounts(prevCounts);
+      showToast(err instanceof Error ? err.message : "Move failed", "error");
+    } finally {
+      setMoving(false);
+      setMoveNote("");
+    }
+  }
 
   const loadRepairs = useCallback(async () => {
     setLoading(true);
@@ -131,6 +280,12 @@ export function RepairsListPage() {
         description="Manage repair bookings, statuses, pricing, and slots."
         actions={
           <>
+            <a
+              href="/api/admin/repairs/export"
+              className="rounded-lg border border-surface-border bg-surface-base px-3 py-2 text-xs font-semibold text-ink hover:bg-surface-muted"
+            >
+              Export CSV
+            </a>
             <Link
               to="/admin/repairs/prices"
               className="rounded-lg border border-surface-border bg-surface-base px-3 py-2 text-xs font-semibold text-ink hover:bg-surface-muted"
@@ -260,39 +415,105 @@ export function RepairsListPage() {
           ))}
         </div>
       ) : (
-        <div className="flex gap-3 overflow-x-auto pb-4">
-          {STATUSES.filter((s) => s !== "all").map((col) => {
-            const colItems = items.filter((i) => i.status === col);
-            return (
-              <div
-                key={col}
-                className="w-64 shrink-0 rounded-xl border border-surface-border bg-surface-muted p-3"
-              >
-                <p className="mb-2 text-xs font-bold uppercase text-ink-muted">
-                  {col.replace(/_/g, " ")} ({colItems.length})
-                </p>
-                <div className="space-y-2">
+        <DndContext
+          sensors={sensors}
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
+          onDragCancel={() => setActiveCard(null)}
+        >
+          <div className="flex gap-3 overflow-x-auto pb-4">
+            {STATUSES.filter((s) => s !== "all").map((col) => {
+              const colItems = items.filter((i) => i.status === col);
+              return (
+                <BoardColumn
+                  key={col}
+                  id={col}
+                  title={col.replace(/_/g, " ")}
+                  count={colItems.length}
+                >
                   {colItems.map((row) => (
-                    <div
+                    <BoardCard
                       key={row.id}
-                      onClick={() => navigate(`/admin/repairs/${row.id}`)}
-                      className="cursor-pointer rounded-lg border border-surface-border bg-surface-base p-3 shadow-sm"
-                    >
-                      <p className="text-[11px] font-semibold text-brand-primary">
-                        {row.bookingCode}
-                      </p>
-                      <p className="text-xs font-bold text-ink">
-                        {row.brand} {row.model}
-                      </p>
-                      <p className="text-[11px] text-ink-muted">{row.customerName}</p>
-                    </div>
+                      row={row}
+                      onOpen={() => navigate(`/admin/repairs/${row.id}`)}
+                    />
                   ))}
-                </div>
+                </BoardColumn>
+              );
+            })}
+          </div>
+          <DragOverlay>
+            {activeCard ? (
+              <div className="w-60 rounded-lg border border-brand-primary bg-surface-base p-3 shadow-lg">
+                <p className="text-[11px] font-semibold text-brand-primary">
+                  {activeCard.bookingCode}
+                </p>
+                <p className="text-xs font-bold text-ink">
+                  {activeCard.brand} {activeCard.model}
+                </p>
+                <p className="text-[11px] text-ink-muted">
+                  {activeCard.customerName}
+                </p>
               </div>
-            );
-          })}
-        </div>
+            ) : null}
+          </DragOverlay>
+        </DndContext>
       )}
+
+      <Modal
+        open={Boolean(pendingMove)}
+        title="Confirm status change"
+        onClose={() => setPendingMove(null)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setPendingMove(null)}
+              className="rounded-lg border border-surface-border px-4 py-2 text-sm font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={moving}
+              onClick={() => void confirmBoardMove()}
+              className="rounded-lg bg-brand-primary px-4 py-2 text-sm font-semibold text-ink-inverse disabled:opacity-60"
+            >
+              {moving ? "Updating..." : "Confirm Move"}
+            </button>
+          </>
+        }
+      >
+        {pendingMove ? (
+          <div className="space-y-3">
+            <p className="text-sm text-ink">
+              Move{" "}
+              <span className="font-semibold">
+                {pendingMove.row.bookingCode}
+              </span>{" "}
+              from{" "}
+              <span className="font-semibold capitalize">
+                {pendingMove.row.status.replace(/_/g, " ")}
+              </span>{" "}
+              to{" "}
+              <span className="font-semibold capitalize">
+                {pendingMove.toStatus.replace(/_/g, " ")}
+              </span>
+              ?
+            </p>
+            <FormField id="board-move-note" label="Note (optional)">
+              <textarea
+                id="board-move-note"
+                rows={2}
+                value={moveNote}
+                onChange={(e) => setMoveNote(e.target.value)}
+                placeholder="Reason or update note for the status log..."
+                className="w-full rounded-lg border border-surface-border px-3 py-2 text-sm"
+              />
+            </FormField>
+          </div>
+        ) : null}
+      </Modal>
 
       <Modal
         open={newOpen}
