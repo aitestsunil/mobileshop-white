@@ -1,12 +1,11 @@
 import { Hono } from "hono";
-import { cors } from "hono/cors";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { and, eq, sql } from "drizzle-orm";
 import {
   type HealthResponse,
 } from "../shared/config";
 import { createDb } from "./db";
-import { admins, loginAttempts } from "./db/schema";
+import { admins, loginAttempts, pages, products } from "./db/schema";
 import {
   ADMIN_SESSION_COOKIE,
   createSessionToken,
@@ -14,6 +13,12 @@ import {
   hashPasswordPbkdf2,
   verifyPasswordPbkdf2,
 } from "./lib/auth";
+import { runDatabaseBackup } from "./lib/backup";
+import {
+  applySecurityHeaders,
+  verifyTurnstileIfConfigured,
+} from "./lib/security";
+import { buildSeoData, injectSeoHtml } from "./lib/seo";
 import {
   getSessionSecret,
   requireAdmin,
@@ -29,6 +34,11 @@ import { ordersAdminRouter } from "./routes/ordersAdmin";
 import { customersAdminRouter } from "./routes/customersAdmin";
 import { dashboardAdminRouter } from "./routes/dashboardAdmin";
 import { cmsAdminRouter } from "./routes/cmsAdmin";
+import {
+  razorpayAdminRouter,
+  razorpayPublicRouter,
+  releaseExpiredRazorpayOrders,
+} from "./routes/razorpay";
 import type { Env } from "./types";
 
 const MAX_LOGIN_ATTEMPTS = 5;
@@ -36,7 +46,21 @@ const LOCK_DURATION_MS = 15 * 60 * 1000; // 15 minutes
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-app.use("/api/*", cors());
+app.use("*", async (c, next) => {
+  await next();
+  applySecurityHeaders(c.res.headers, c.req.path);
+});
+
+app.onError((err, c) => {
+  console.error("Unhandled Worker error:", err);
+  if (c.req.path.startsWith("/api/")) {
+    return c.json({ error: "Internal server error." }, 500);
+  }
+  return c.html(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Something went wrong</title></head><body style="font-family:system-ui,sans-serif;padding:3rem;text-align:center"><h1>Something went wrong</h1><p>Please try again in a moment.</p><a href="/">Back to home</a></body></html>`,
+    500,
+  );
+});
 
 app.get("/api/health", (c) => {
   const payload: HealthResponse = {
@@ -51,8 +75,19 @@ app.get("/api/health", (c) => {
   return c.json(payload, 200);
 });
 
+app.use("/api/public/*", async (c, next) => {
+  await next();
+  if (c.req.method === "GET" && c.res.status === 200) {
+    c.res.headers.set(
+      "Cache-Control",
+      "public, max-age=60, stale-while-revalidate=300",
+    );
+  }
+});
+
 app.route("/api", publicRouter);
 app.route("/api", repairsPublicRouter);
+app.route("/api", razorpayPublicRouter);
 
 async function countAdmins(d1: D1Database): Promise<number> {
   const db = createDb(d1);
@@ -175,17 +210,28 @@ app.post("/api/admin/login", async (c) => {
     const body = (await c.req.json().catch(() => null)) as {
       email?: unknown;
       password?: unknown;
+      turnstileToken?: unknown;
     } | null;
 
     const email =
       typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
     const password = typeof body?.password === "string" ? body.password : "";
+    const turnstileToken =
+      typeof body?.turnstileToken === "string" ? body.turnstileToken : undefined;
 
     if (!email || !password) {
       return c.json({ error: "Email and password are required." }, 400);
     }
 
     const ip = getClientIp(c);
+    const turnstileCheck = await verifyTurnstileIfConfigured(
+      c.env.DB,
+      turnstileToken,
+      ip,
+    );
+    if (!turnstileCheck.ok) {
+      return c.json({ error: turnstileCheck.error ?? "Security check failed." }, 403);
+    }
     const db = createDb(c.env.DB);
     const now = Date.now();
 
@@ -344,9 +390,128 @@ app.route("/api/admin", ordersAdminRouter);
 app.route("/api/admin", customersAdminRouter);
 app.route("/api/admin", dashboardAdminRouter);
 app.route("/api/admin", cmsAdminRouter);
+app.route("/api/admin", razorpayAdminRouter);
+
+// Owner-only D1 -> R2 backup endpoints
+app.get("/api/admin/backups", async (c) => {
+  const admin = c.get("admin");
+  if (admin.role !== "owner") {
+    return c.json({ error: "Owner access required." }, 403);
+  }
+  const listed = await c.env.MEDIA.list({ prefix: "backups/" });
+  const items = listed.objects
+    .map((o) => ({
+      key: o.key,
+      name: o.key.replace(/^backups\//, ""),
+      size: o.size,
+      uploaded: o.uploaded.toISOString(),
+    }))
+    .sort((a, b) => b.name.localeCompare(a.name));
+  return c.json({ items }, 200);
+});
+
+app.post("/api/admin/backups", async (c) => {
+  const admin = c.get("admin");
+  if (admin.role !== "owner") {
+    return c.json({ error: "Owner access required." }, 403);
+  }
+  const result = await runDatabaseBackup(c.env);
+  return c.json(result, 201);
+});
+
+app.get("/api/admin/backups/:name", async (c) => {
+  const admin = c.get("admin");
+  if (admin.role !== "owner") {
+    return c.json({ error: "Owner access required." }, 403);
+  }
+  const name = c.req.param("name");
+  if (!/^[a-zA-Z0-9._-]+\.json$/.test(name)) {
+    return c.json({ error: "Invalid backup name." }, 400);
+  }
+  const object = await c.env.MEDIA.get(`backups/${name}`);
+  if (!object) {
+    return c.json({ error: "Backup not found." }, 404);
+  }
+  return new Response(object.body, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json",
+      "Content-Disposition": `attachment; filename="${name}"`,
+    },
+  });
+});
 
 app.all("/api/*", (c) => {
   return c.json({ error: "Not found" }, 404);
+});
+
+// robots.txt & dynamic sitemap.xml
+app.get("/robots.txt", (c) => {
+  const origin = new URL(c.req.url).origin;
+  const body = [
+    "User-agent: *",
+    "Allow: /",
+    "Disallow: /admin",
+    "Disallow: /api",
+    `Sitemap: ${origin}/sitemap.xml`,
+    "",
+  ].join("\n");
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "public, max-age=3600",
+    },
+  });
+});
+
+app.get("/sitemap.xml", async (c) => {
+  const origin = new URL(c.req.url).origin;
+  const db = createDb(c.env.DB);
+  const [prodRows, pageRows] = await Promise.all([
+    db
+      .select({ slug: products.slug, updatedAt: products.updatedAt })
+      .from(products)
+      .where(eq(products.status, "active")),
+    db
+      .select({ slug: pages.slug, updatedAt: pages.updatedAt })
+      .from(pages)
+      .where(eq(pages.status, "published")),
+  ]);
+
+  const urls: Array<{ loc: string; lastmod?: string }> = [
+    { loc: `${origin}/` },
+    { loc: `${origin}/phones` },
+    { loc: `${origin}/accessories` },
+    { loc: `${origin}/repair` },
+    { loc: `${origin}/track` },
+    ...prodRows.map((p) => ({
+      loc: `${origin}/product/${p.slug}`,
+      lastmod: p.updatedAt?.slice(0, 10),
+    })),
+    ...pageRows.map((p) => ({
+      loc: `${origin}/p/${p.slug}`,
+      lastmod: p.updatedAt?.slice(0, 10),
+    })),
+  ];
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls
+  .map(
+    (u) =>
+      `  <url><loc>${u.loc.replace(/&/g, "&amp;")}</loc>${u.lastmod ? `<lastmod>${u.lastmod}</lastmod>` : ""}</url>`,
+  )
+  .join("\n")}
+</urlset>`;
+
+  return new Response(xml, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/xml; charset=utf-8",
+      "Cache-Control": "public, max-age=300, stale-while-revalidate=600",
+    },
+  });
 });
 
 // Public R2 media streaming route (registered before SPA fallback).
@@ -372,12 +537,68 @@ app.get("/media/*", async (c) => {
   return new Response(object.body, { status: 200, headers });
 });
 
-// SPA fallback: any non-API route (e.g. /admin, /admin/setup) serves the React app.
+// SPA fallback (MUST remain the LAST route).
 app.get("*", async (c) => {
+  const reqUrl = new URL(c.req.url);
   const assetRes = await c.env.ASSETS.fetch(c.req.raw);
-  if (assetRes.status !== 404) return assetRes;
-  const indexUrl = new URL("/index.html", c.req.url);
-  return c.env.ASSETS.fetch(new Request(indexUrl.toString(), { method: "GET" }));
+
+  if (reqUrl.pathname.startsWith("/assets/") && assetRes.status === 200) {
+    const res = new Response(assetRes.body, assetRes);
+    res.headers.set("Cache-Control", "public, max-age=31536000, immutable");
+    return res;
+  }
+
+  const isHtmlRoute =
+    !reqUrl.pathname.includes(".") || reqUrl.pathname.endsWith(".html");
+
+  const baseRes =
+    assetRes.status !== 404
+      ? assetRes
+      : await c.env.ASSETS.fetch(
+          new Request(new URL("/index.html", reqUrl).toString(), {
+            method: "GET",
+          }),
+        );
+
+  if (!isHtmlRoute) {
+    return baseRes;
+  }
+
+  const htmlRes = new Response(baseRes.body, baseRes);
+  htmlRes.headers.set("Cache-Control", "no-cache");
+
+  if (!reqUrl.pathname.startsWith("/admin")) {
+    try {
+      const seo = await buildSeoData(c.env, reqUrl);
+      return injectSeoHtml(htmlRes, seo);
+    } catch (err) {
+      console.error("SEO injection error:", err);
+      return htmlRes;
+    }
+  }
+
+  return htmlRes;
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  async scheduled(
+    event: ScheduledEvent,
+    env: Env,
+    ctx: ExecutionContext,
+  ): Promise<void> {
+    if (event.cron === "*/15 * * * *") {
+      ctx.waitUntil(
+        releaseExpiredRazorpayOrders(env).catch((err) => {
+          console.error("Razorpay stock release cron failed:", err);
+        }),
+      );
+      return;
+    }
+    ctx.waitUntil(
+      runDatabaseBackup(env).catch((err) => {
+        console.error("Scheduled D1 backup failed:", err);
+      }),
+    );
+  },
+};

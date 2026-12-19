@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { FormField, Modal, PageHeader, StatusBadge, useToast } from "@client/components/ui";
 import { useAdminAuth } from "@client/components/AdminAuthGuard";
 
-type TabKey = "contact" | "business" | "features" | "templates" | "staff" | "account";
+type TabKey = "contact" | "business" | "features" | "templates" | "staff" | "security" | "backups" | "account";
 
 export function SettingsPage() {
   const { admin } = useAdminAuth();
@@ -14,6 +14,9 @@ export function SettingsPage() {
   const [social, setSocial] = useState({ instagram: "", facebook: "", youtube: "" });
   const [seo, setSeo] = useState({ default_title: "", default_description: "" });
   const [features, setFeatures] = useState({ enable_shop: true, enable_repairs: true, enable_pickup: true, enable_cod: true, enable_pay_at_shop: true });
+  const [security, setSecurity] = useState({ turnstile_enabled: false, turnstile_site_key: "", turnstile_secret_key: "" });
+  const [backups, setBackups] = useState<Array<{ key: string; name: string; size: number; uploaded: string }>>([]);
+  const [backingUp, setBackingUp] = useState(false);
   const [repairTpl, setRepairTpl] = useState<Record<string, string>>({});
   const [orderTpl, setOrderTpl] = useState<Record<string, string>>({});
 
@@ -37,12 +40,17 @@ export function SettingsPage() {
         if (d.settings?.social) setSocial((p) => ({ ...p, ...(d.settings?.social as typeof p) }));
         if (d.settings?.seo) setSeo((p) => ({ ...p, ...(d.settings?.seo as typeof p) }));
         if (d.settings?.features) setFeatures((p) => ({ ...p, ...(d.settings?.features as typeof p) }));
+        if (d.settings?.security) setSecurity((p) => ({ ...p, ...(d.settings?.security as typeof p) }));
         if (d.settings?.repair_templates) setRepairTpl(d.settings.repair_templates as Record<string, string>);
         if (d.settings?.order_templates) setOrderTpl(d.settings.order_templates as Record<string, string>);
       });
     void fetch("/api/admin/staff")
       .then((r) => r.json())
       .then((d: { items?: Array<{ id: string; name: string; email: string; role: "owner" | "staff"; active: boolean }> }) => setStaff(d.items ?? []));
+    void fetch("/api/admin/backups")
+      .then((r) => r.json())
+      .then((d: { items?: Array<{ key: string; name: string; size: number; uploaded: string }> }) => setBackups(d.items ?? []))
+      .catch(() => {});
   }, [admin.role]);
 
   async function saveSetting(key: string, value: unknown) {
@@ -130,7 +138,7 @@ export function SettingsPage() {
 
   const visibleTabs: TabKey[] =
     admin.role === "owner"
-      ? ["contact", "business", "features", "templates", "staff", "account"]
+      ? ["contact", "business", "features", "templates", "staff", "security", "backups", "account"]
       : ["account"];
 
   return (
@@ -312,6 +320,113 @@ export function SettingsPage() {
                 </li>
               ))}
             </ul>
+          </div>
+        </div>
+      ) : null}
+
+      {tab === "security" && admin.role === "owner" ? (
+        <div className="max-w-xl space-y-4 rounded-xl border border-surface-border bg-surface-base p-5">
+          <div>
+            <h2 className="text-sm font-bold text-ink">Cloudflare Turnstile (Optional)</h2>
+            <p className="mt-0.5 text-xs text-ink-muted">
+              Protect admin login, checkout, and repair bookings from bots. Leave keys empty to disable verification.
+            </p>
+          </div>
+          <label className="flex items-center justify-between py-1 text-sm">
+            <span className="font-medium text-ink">Enable Turnstile</span>
+            <input
+              type="checkbox"
+              checked={security.turnstile_enabled}
+              onChange={(e) => setSecurity({ ...security, turnstile_enabled: e.target.checked })}
+              className="h-4 w-4"
+            />
+          </label>
+          <FormField id="sec-site-key" label="Turnstile Site Key">
+            <input
+              id="sec-site-key"
+              value={security.turnstile_site_key}
+              onChange={(e) => setSecurity({ ...security, turnstile_site_key: e.target.value })}
+              placeholder="0x4AAAAAAA..."
+              className="w-full rounded-lg border border-surface-border px-3 py-2 text-sm"
+            />
+          </FormField>
+          <FormField id="sec-secret-key" label="Turnstile Secret Key">
+            <input
+              id="sec-secret-key"
+              type="password"
+              value={security.turnstile_secret_key}
+              onChange={(e) => setSecurity({ ...security, turnstile_secret_key: e.target.value })}
+              placeholder="0x4AAAAAAA..."
+              className="w-full rounded-lg border border-surface-border px-3 py-2 text-sm"
+            />
+          </FormField>
+          <button
+            type="button"
+            onClick={() => void saveSetting("security", security)}
+            className="rounded-lg bg-brand-primary px-5 py-2.5 text-sm font-semibold text-ink-inverse"
+          >
+            Save Security Settings
+          </button>
+        </div>
+      ) : null}
+
+      {tab === "backups" && admin.role === "owner" ? (
+        <div className="max-w-2xl space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-surface-border bg-surface-base p-5">
+            <div>
+              <h2 className="text-sm font-bold text-ink">Database Backups (D1 → R2)</h2>
+              <p className="mt-0.5 text-xs text-ink-muted">
+                Automated weekly backup every Sunday at 3:00 AM IST. Retains the latest 8 backups.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={backingUp}
+              onClick={() => {
+                setBackingUp(true);
+                void fetch("/api/admin/backups", { method: "POST" })
+                  .then(async (r) => {
+                    const d = (await r.json().catch(() => ({}))) as { error?: string; key?: string };
+                    if (!r.ok) throw new Error(d.error ?? "Backup failed");
+                    showToast(`Backup created: ${d.key ?? "done"}`, "success");
+                    const listRes = await fetch("/api/admin/backups");
+                    const listData = (await listRes.json()) as {
+                      items?: Array<{ key: string; name: string; size: number; uploaded: string }>;
+                    };
+                    setBackups(listData.items ?? []);
+                  })
+                  .catch((err) => showToast(err instanceof Error ? err.message : "Backup failed", "error"))
+                  .finally(() => setBackingUp(false));
+              }}
+              className="rounded-lg bg-brand-primary px-4 py-2 text-xs font-semibold text-ink-inverse disabled:opacity-60"
+            >
+              {backingUp ? "Backing up..." : "Backup Now"}
+            </button>
+          </div>
+
+          <div className="overflow-hidden rounded-xl border border-surface-border bg-surface-base">
+            {backups.length === 0 ? (
+              <p className="px-4 py-8 text-center text-sm text-ink-muted">No backups yet. Tap &ldquo;Backup Now&rdquo; to create one.</p>
+            ) : (
+              <ul className="divide-y divide-surface-border">
+                {backups.map((b) => (
+                  <li key={b.key} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+                    <div>
+                      <p className="font-semibold text-ink">{b.name}</p>
+                      <p className="text-xs text-ink-muted">
+                        {new Date(b.uploaded).toLocaleString()} &middot; {(b.size / 1024).toFixed(1)} KB
+                      </p>
+                    </div>
+                    <a
+                      href={`/api/admin/backups/${encodeURIComponent(b.name)}`}
+                      className="rounded-lg border border-surface-border px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-muted"
+                    >
+                      Download
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       ) : null}

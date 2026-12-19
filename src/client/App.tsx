@@ -1,9 +1,8 @@
+import { lazy, Suspense } from "react";
 import { Route, Routes } from "react-router-dom";
 import { SiteConfigProvider } from "@client/context/SiteConfigContext";
 import { CartProvider } from "@client/context/CartContext";
 import { ToastProvider } from "@client/components/ui";
-import { AdminAuthGuard } from "@client/components/AdminAuthGuard";
-import { AdminLayout } from "@client/components/AdminLayout";
 import { StoreHomePage } from "@client/pages/store/StoreHomePage";
 import { CatalogPage } from "@client/pages/store/CatalogPage";
 import { ProductDetailPage } from "@client/pages/store/ProductDetailPage";
@@ -15,98 +14,207 @@ import { CustomPage } from "@client/pages/store/CustomPage";
 import { NotFoundPage } from "@client/pages/store/NotFoundPage";
 import { RepairWizardPage } from "@client/pages/store/RepairWizardPage";
 import { TrackRepairPage } from "@client/pages/store/TrackRepairPage";
-import { AdminSetupPage } from "@client/pages/AdminSetupPage";
-import { AdminLoginPage } from "@client/pages/AdminLoginPage";
-import { DashboardPage } from "@client/pages/admin/DashboardPage";
-import { OrdersListPage } from "@client/pages/admin/OrdersListPage";
-import { OrderDetailPage } from "@client/pages/admin/OrderDetailPage";
-import { NewOrderPage } from "@client/pages/admin/NewOrderPage";
-import { CustomersListPage } from "@client/pages/admin/CustomersListPage";
-import { CustomerDetailPage } from "@client/pages/admin/CustomerDetailPage";
-import { OnlineStorePage } from "@client/pages/admin/OnlineStorePage";
-import { PageEditorPage } from "@client/pages/admin/PageEditorPage";
-import { SettingsPage } from "@client/pages/admin/SettingsPage";
-import { ProductsListPage } from "@client/pages/admin/ProductsListPage";
-import { ProductFormPage } from "@client/pages/admin/ProductFormPage";
-import { CategoriesPage } from "@client/pages/admin/CategoriesPage";
-import { RepairsListPage } from "@client/pages/admin/RepairsListPage";
-import { RepairDetailPage } from "@client/pages/admin/RepairDetailPage";
-import { RepairPricesPage } from "@client/pages/admin/RepairPricesPage";
-import { RepairSlotsPage } from "@client/pages/admin/RepairSlotsPage";
+
+// Lazy-loaded admin bundle so storefront customers never download admin code
+const AdminAuthGuard = lazy(() =>
+  import("@client/components/AdminAuthGuard").then((m) => ({
+    default: m.AdminAuthGuard,
+  })),
+);
+const AdminLayout = lazy(() =>
+  import("@client/components/AdminLayout").then((m) => ({
+    default: m.AdminLayout,
+  })),
+);
+const AdminSetupPage = lazy(() =>
+  import("@client/pages/AdminSetupPage").then((m) => ({
+    default: m.AdminSetupPage,
+  })),
+);
+const AdminLoginPage = lazy(() =>
+  import("@client/pages/AdminLoginPage").then((m) => ({
+    default: m.AdminLoginPage,
+  })),
+);
+const DashboardPage = lazy(() =>
+  import("@client/pages/admin/DashboardPage").then((m) => ({
+    default: m.DashboardPage,
+  })),
+);
+const OrdersListPage = lazy(() =>
+  import("@client/pages/admin/OrdersListPage").then((m) => ({
+    default: m.OrdersListPage,
+  })),
+);
+const OrderDetailPage = lazy(() =>
+  import("@client/pages/admin/OrderDetailPage").then((m) => ({
+    default: m.OrderDetailPage,
+  })),
+);
+const NewOrderPage = lazy(() =>
+  import("@client/pages/admin/NewOrderPage").then((m) => ({
+    default: m.NewOrderPage,
+  })),
+);
+const CustomersListPage = lazy(() =>
+  import("@client/pages/admin/CustomersListPage").then((m) => ({
+    default: m.CustomersListPage,
+  })),
+);
+const CustomerDetailPage = lazy(() =>
+  import("@client/pages/admin/CustomerDetailPage").then((m) => ({
+    default: m.CustomerDetailPage,
+  })),
+);
+const OnlineStorePage = lazy(() =>
+  import("@client/pages/admin/OnlineStorePage").then((m) => ({
+    default: m.OnlineStorePage,
+  })),
+);
+const PageEditorPage = lazy(() =>
+  import("@client/pages/admin/PageEditorPage").then((m) => ({
+    default: m.PageEditorPage,
+  })),
+);
+const SettingsPage = lazy(() =>
+  import("@client/pages/admin/SettingsPage").then((m) => ({
+    default: m.SettingsPage,
+  })),
+);
+const ProductsListPage = lazy(() =>
+  import("@client/pages/admin/ProductsListPage").then((m) => ({
+    default: m.ProductsListPage,
+  })),
+);
+const ProductFormPage = lazy(() =>
+  import("@client/pages/admin/ProductFormPage").then((m) => ({
+    default: m.ProductFormPage,
+  })),
+);
+const CategoriesPage = lazy(() =>
+  import("@client/pages/admin/CategoriesPage").then((m) => ({
+    default: m.CategoriesPage,
+  })),
+);
+const RepairsListPage = lazy(() =>
+  import("@client/pages/admin/RepairsListPage").then((m) => ({
+    default: m.RepairsListPage,
+  })),
+);
+const RepairDetailPage = lazy(() =>
+  import("@client/pages/admin/RepairDetailPage").then((m) => ({
+    default: m.RepairDetailPage,
+  })),
+);
+const RepairPricesPage = lazy(() =>
+  import("@client/pages/admin/RepairPricesPage").then((m) => ({
+    default: m.RepairPricesPage,
+  })),
+);
+const RepairSlotsPage = lazy(() =>
+  import("@client/pages/admin/RepairSlotsPage").then((m) => ({
+    default: m.RepairSlotsPage,
+  })),
+);
+
+function AdminFallback() {
+  return (
+    <div className="flex min-h-[50vh] items-center justify-center p-6 text-sm text-ink-muted">
+      Loading admin...
+    </div>
+  );
+}
 
 export function App() {
   return (
     <SiteConfigProvider>
       <CartProvider>
         <ToastProvider>
-          <Routes>
-            {/* Public Storefront */}
-            <Route path="/" element={<StoreHomePage />} />
-            <Route
-              path="/phones"
-              element={
-                <CatalogPage
-                  productType="preowned_phone"
-                  title="Pre-Owned Phones"
+          <Suspense fallback={<AdminFallback />}>
+            <Routes>
+              {/* Public Storefront */}
+              <Route path="/" element={<StoreHomePage />} />
+              <Route
+                path="/phones"
+                element={
+                  <CatalogPage
+                    productType="preowned_phone"
+                    title="Pre-Owned Phones"
+                  />
+                }
+              />
+              <Route
+                path="/accessories"
+                element={
+                  <CatalogPage productType="accessory" title="Accessories" />
+                }
+              />
+              <Route path="/product/:slug" element={<ProductDetailPage />} />
+              <Route path="/search" element={<SearchPage />} />
+              <Route path="/cart" element={<CartPage />} />
+              <Route path="/checkout" element={<CheckoutPage />} />
+              <Route
+                path="/order/:orderNumber"
+                element={<OrderSuccessPage />}
+              />
+              <Route path="/repair" element={<RepairWizardPage />} />
+              <Route path="/track" element={<TrackRepairPage />} />
+              <Route path="/p/:slug" element={<CustomPage />} />
+              <Route path="/pages/:slug" element={<CustomPage />} />
+              <Route
+                path="/about"
+                element={<CustomPage slugOverride="about" />}
+              />
+              <Route
+                path="/contact"
+                element={<CustomPage slugOverride="contact" />}
+              />
+
+              {/* Admin Auth */}
+              <Route path="/admin/setup" element={<AdminSetupPage />} />
+              <Route path="/admin/login" element={<AdminLoginPage />} />
+
+              {/* Protected Admin */}
+              <Route
+                path="/admin"
+                element={
+                  <AdminAuthGuard>
+                    <AdminLayout />
+                  </AdminAuthGuard>
+                }
+              >
+                <Route index element={<DashboardPage />} />
+                <Route path="orders" element={<OrdersListPage />} />
+                <Route path="orders/new" element={<NewOrderPage />} />
+                <Route path="orders/:id" element={<OrderDetailPage />} />
+                <Route path="products" element={<ProductsListPage />} />
+                <Route path="products/new" element={<ProductFormPage />} />
+                <Route
+                  path="products/categories"
+                  element={<CategoriesPage />}
                 />
-              }
-            />
-            <Route
-              path="/accessories"
-              element={
-                <CatalogPage productType="accessory" title="Accessories" />
-              }
-            />
-            <Route path="/product/:slug" element={<ProductDetailPage />} />
-            <Route path="/search" element={<SearchPage />} />
-            <Route path="/cart" element={<CartPage />} />
-            <Route path="/checkout" element={<CheckoutPage />} />
-            <Route path="/order/:orderNumber" element={<OrderSuccessPage />} />
-            <Route path="/repair" element={<RepairWizardPage />} />
-            <Route path="/track" element={<TrackRepairPage />} />
-            <Route path="/p/:slug" element={<CustomPage />} />
-            <Route path="/pages/:slug" element={<CustomPage />} />
-            <Route path="/about" element={<CustomPage slugOverride="about" />} />
-            <Route
-              path="/contact"
-              element={<CustomPage slugOverride="contact" />}
-            />
+                <Route path="products/:id" element={<ProductFormPage />} />
+                <Route path="repairs" element={<RepairsListPage />} />
+                <Route path="repairs/prices" element={<RepairPricesPage />} />
+                <Route path="repairs/slots" element={<RepairSlotsPage />} />
+                <Route path="repairs/:id" element={<RepairDetailPage />} />
+                <Route path="customers" element={<CustomersListPage />} />
+                <Route
+                  path="customers/:id"
+                  element={<CustomerDetailPage />}
+                />
+                <Route path="online-store" element={<OnlineStorePage />} />
+                <Route
+                  path="online-store/pages/:id"
+                  element={<PageEditorPage />}
+                />
+                <Route path="settings" element={<SettingsPage />} />
+              </Route>
 
-            {/* Admin Auth */}
-            <Route path="/admin/setup" element={<AdminSetupPage />} />
-            <Route path="/admin/login" element={<AdminLoginPage />} />
-
-            {/* Protected Admin */}
-            <Route
-              path="/admin"
-              element={
-                <AdminAuthGuard>
-                  <AdminLayout />
-                </AdminAuthGuard>
-              }
-            >
-              <Route index element={<DashboardPage />} />
-              <Route path="orders" element={<OrdersListPage />} />
-              <Route path="orders/new" element={<NewOrderPage />} />
-              <Route path="orders/:id" element={<OrderDetailPage />} />
-              <Route path="products" element={<ProductsListPage />} />
-              <Route path="products/new" element={<ProductFormPage />} />
-              <Route path="products/categories" element={<CategoriesPage />} />
-              <Route path="products/:id" element={<ProductFormPage />} />
-              <Route path="repairs" element={<RepairsListPage />} />
-              <Route path="repairs/prices" element={<RepairPricesPage />} />
-              <Route path="repairs/slots" element={<RepairSlotsPage />} />
-              <Route path="repairs/:id" element={<RepairDetailPage />} />
-              <Route path="customers" element={<CustomersListPage />} />
-              <Route path="customers/:id" element={<CustomerDetailPage />} />
-              <Route path="online-store" element={<OnlineStorePage />} />
-              <Route path="online-store/pages/:id" element={<PageEditorPage />} />
-              <Route path="settings" element={<SettingsPage />} />
-            </Route>
-
-            {/* 404 */}
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
+              {/* 404 */}
+              <Route path="*" element={<NotFoundPage />} />
+            </Routes>
+          </Suspense>
         </ToastProvider>
       </CartProvider>
     </SiteConfigProvider>

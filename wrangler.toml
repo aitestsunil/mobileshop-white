@@ -20,3 +20,6 @@ bucket_name = "mobileshop-media"
 
 [vars]
 APP_ENV = "production"
+
+[triggers]
+crons = ["30 21 * * 6", "*/15 * * * *"]

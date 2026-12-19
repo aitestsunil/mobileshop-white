@@ -76,6 +76,8 @@ export const productBaseSchema = z.object({
   batteryHealth: z.number().int().min(0).max(100).optional().nullable(),
   warrantyMonths: z.number().int().min(0).max(120).optional().default(0),
   imei: z.string().trim().max(32).optional().nullable(),
+  seoTitle: z.string().trim().max(120).optional().nullable(),
+  seoDescription: z.string().trim().max(320).optional().nullable(),
   status: z.enum(["draft", "active", "sold"]).default("draft"),
   categoryId: z.string().trim().optional().nullable(),
   imageKeys: z.array(z.string().trim().min(1)).optional(),
