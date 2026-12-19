@@ -25,6 +25,10 @@ import { uploadsRouter } from "./routes/uploads";
 import { publicRouter } from "./routes/public";
 import { repairsPublicRouter } from "./routes/repairsPublic";
 import { repairsAdminRouter } from "./routes/repairsAdmin";
+import { ordersAdminRouter } from "./routes/ordersAdmin";
+import { customersAdminRouter } from "./routes/customersAdmin";
+import { dashboardAdminRouter } from "./routes/dashboardAdmin";
+import { cmsAdminRouter } from "./routes/cmsAdmin";
 import type { Env } from "./types";
 
 const MAX_LOGIN_ATTEMPTS = 5;
@@ -336,6 +340,10 @@ app.route("/api/admin", productsRouter);
 app.route("/api/admin", categoriesRouter);
 app.route("/api/admin", uploadsRouter);
 app.route("/api/admin", repairsAdminRouter);
+app.route("/api/admin", ordersAdminRouter);
+app.route("/api/admin", customersAdminRouter);
+app.route("/api/admin", dashboardAdminRouter);
+app.route("/api/admin", cmsAdminRouter);
 
 app.all("/api/*", (c) => {
   return c.json({ error: "Not found" }, 404);
