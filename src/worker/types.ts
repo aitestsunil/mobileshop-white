@@ -4,4 +4,7 @@ export interface Env {
   ASSETS: Fetcher;
   APP_ENV?: string;
   SESSION_SECRET?: string;
+  RAZORPAY_KEY_ID?: string;
+  RAZORPAY_KEY_SECRET?: string;
+  RAZORPAY_WEBHOOK_SECRET?: string;
 }

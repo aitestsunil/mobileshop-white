@@ -34,6 +34,11 @@ import { ordersAdminRouter } from "./routes/ordersAdmin";
 import { customersAdminRouter } from "./routes/customersAdmin";
 import { dashboardAdminRouter } from "./routes/dashboardAdmin";
 import { cmsAdminRouter } from "./routes/cmsAdmin";
+import {
+  razorpayAdminRouter,
+  razorpayPublicRouter,
+  releaseExpiredRazorpayOrders,
+} from "./routes/razorpay";
 import type { Env } from "./types";
 
 const MAX_LOGIN_ATTEMPTS = 5;
@@ -82,6 +87,7 @@ app.use("/api/public/*", async (c, next) => {
 
 app.route("/api", publicRouter);
 app.route("/api", repairsPublicRouter);
+app.route("/api", razorpayPublicRouter);
 
 async function countAdmins(d1: D1Database): Promise<number> {
   const db = createDb(d1);
@@ -384,6 +390,7 @@ app.route("/api/admin", ordersAdminRouter);
 app.route("/api/admin", customersAdminRouter);
 app.route("/api/admin", dashboardAdminRouter);
 app.route("/api/admin", cmsAdminRouter);
+app.route("/api/admin", razorpayAdminRouter);
 
 // Owner-only D1 -> R2 backup endpoints
 app.get("/api/admin/backups", async (c) => {
@@ -576,10 +583,18 @@ app.get("*", async (c) => {
 export default {
   fetch: app.fetch,
   async scheduled(
-    _event: ScheduledEvent,
+    event: ScheduledEvent,
     env: Env,
     ctx: ExecutionContext,
   ): Promise<void> {
+    if (event.cron === "*/15 * * * *") {
+      ctx.waitUntil(
+        releaseExpiredRazorpayOrders(env).catch((err) => {
+          console.error("Razorpay stock release cron failed:", err);
+        }),
+      );
+      return;
+    }
     ctx.waitUntil(
       runDatabaseBackup(env).catch((err) => {
         console.error("Scheduled D1 backup failed:", err);
