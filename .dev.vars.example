@@ -1,0 +1,8 @@
+# Copy this file to .dev.vars for local Wrangler development.
+# Never commit .dev.vars to Git.
+
+# Environment identifier (development | staging | production)
+APP_ENV=development
+
+# Secret used to sign admin session tokens (generate with: openssl rand -hex 32)
+SESSION_SECRET=replace-with-a-long-random-secret
