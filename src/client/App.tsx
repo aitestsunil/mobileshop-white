@@ -7,6 +7,9 @@ import { HomePage } from "@client/pages/HomePage";
 import { AdminSetupPage } from "@client/pages/AdminSetupPage";
 import { AdminLoginPage } from "@client/pages/AdminLoginPage";
 import { AdminSectionPage } from "@client/pages/admin/AdminSectionPage";
+import { ProductsListPage } from "@client/pages/admin/ProductsListPage";
+import { ProductFormPage } from "@client/pages/admin/ProductFormPage";
+import { CategoriesPage } from "@client/pages/admin/CategoriesPage";
 
 export function App() {
   return (
@@ -43,15 +46,10 @@ export function App() {
                 />
               }
             />
-            <Route
-              path="products"
-              element={
-                <AdminSectionPage
-                  title="Products"
-                  description="Manage pre-owned phones and accessories."
-                />
-              }
-            />
+            <Route path="products" element={<ProductsListPage />} />
+            <Route path="products/new" element={<ProductFormPage />} />
+            <Route path="products/categories" element={<CategoriesPage />} />
+            <Route path="products/:id" element={<ProductFormPage />} />
             <Route
               path="repairs"
               element={

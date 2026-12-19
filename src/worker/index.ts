@@ -21,6 +21,9 @@ import {
   requireAdmin,
   type AppVariables,
 } from "./middleware/auth";
+import { productsRouter } from "./routes/products";
+import { categoriesRouter } from "./routes/categories";
+import { uploadsRouter } from "./routes/uploads";
 import type { Env } from "./types";
 
 const MAX_LOGIN_ATTEMPTS = 5;
@@ -332,8 +335,35 @@ app.post("/api/admin/logout", (c) => {
   return c.json({ ok: true }, 200);
 });
 
+app.route("/api/admin", productsRouter);
+app.route("/api/admin", categoriesRouter);
+app.route("/api/admin", uploadsRouter);
+
 app.all("/api/*", (c) => {
   return c.json({ error: "Not found" }, 404);
+});
+
+// Public R2 media streaming route (registered before SPA fallback).
+app.get("/media/*", async (c) => {
+  const key = c.req.path.replace(/^\/media\//, "");
+  if (!key || key.includes("..")) {
+    return c.json({ error: "Invalid media key" }, 400);
+  }
+
+  const object = await c.env.MEDIA.get(key);
+  if (!object) {
+    return c.json({ error: "Not found" }, 404);
+  }
+
+  const headers = new Headers();
+  object.writeHttpMetadata(headers);
+  if (!headers.get("Content-Type")) {
+    headers.set("Content-Type", "application/octet-stream");
+  }
+  headers.set("ETag", object.httpEtag);
+  headers.set("Cache-Control", "public, max-age=31536000, immutable");
+
+  return new Response(object.body, { status: 200, headers });
 });
 
 // SPA fallback: any non-API route (e.g. /admin, /admin/setup) serves the React app.
