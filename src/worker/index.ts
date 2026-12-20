@@ -577,6 +577,7 @@ app.get("*", async (c) => {
     }
   }
 
+  htmlRes.headers.set("X-Robots-Tag", "noindex, nofollow");
   return htmlRes;
 });
 
