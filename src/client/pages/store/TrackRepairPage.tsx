@@ -2,8 +2,28 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { StoreLayout } from "@client/components/store/StoreLayout";
 import { useSiteConfig } from "@client/context/SiteConfigContext";
-import { FormField, StatusBadge } from "@client/components/ui";
+import { FormField, StatusBadge, useToast } from "@client/components/ui";
 import { formatINR, whatsappLink } from "@client/lib/format";
+
+function loadRazorpayScript(): Promise<boolean> {
+  if (window.Razorpay) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://checkout.razorpay.com/v1/checkout.js"]',
+    );
+    if (existing) {
+      existing.addEventListener("load", () => resolve(true));
+      existing.addEventListener("error", () => resolve(false));
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
 
 interface TrackBooking {
   bookingCode: string;
@@ -31,6 +51,7 @@ interface TimelineItem {
 export function TrackRepairPage() {
   const [params] = useSearchParams();
   const { config } = useSiteConfig();
+  const { showToast } = useToast();
 
   const [code, setCode] = useState(params.get("code") ?? "");
   const [phone, setPhone] = useState("");
@@ -38,11 +59,105 @@ export function TrackRepairPage() {
   const [error, setError] = useState<string | null>(null);
   const [booking, setBooking] = useState<TrackBooking | null>(null);
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
+  const [razorpayEnabled, setRazorpayEnabled] = useState(false);
+  const [paying, setPaying] = useState(false);
+
+  useEffect(() => {
+    void fetch("/api/public/payment-config")
+      .then((r) => r.json())
+      .then((d: { razorpayEnabled?: boolean }) =>
+        setRazorpayEnabled(Boolean(d.razorpayEnabled)),
+      )
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const prefill = params.get("code");
     if (prefill) setCode(prefill);
   }, [params]);
+
+  async function refreshBooking(bookingCode: string, phoneNum: string) {
+    const res = await fetch(
+      `/api/public/repairs/track?code=${encodeURIComponent(bookingCode)}&phone=${encodeURIComponent(phoneNum)}`,
+    );
+    const data = (await res.json().catch(() => ({}))) as {
+      booking?: TrackBooking;
+      timeline?: TimelineItem[];
+      error?: string;
+    };
+    if (!res.ok || !data.booking) {
+      throw new Error(data.error ?? "Booking not found. Check your code and phone.");
+    }
+    setBooking(data.booking);
+    setTimeline(data.timeline ?? []);
+  }
+
+  async function handlePayBalance() {
+    if (!booking) return;
+    setPaying(true);
+    try {
+      const loaded = await loadRazorpayScript();
+      if (!loaded || !window.Razorpay) {
+        throw new Error("Could not load Razorpay checkout.");
+      }
+
+      const res = await fetch("/api/payments/razorpay/repair-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookingCode: booking.bookingCode }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        razorpayOrderId?: string;
+        amount?: number;
+        keyId?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.razorpayOrderId || !data.keyId) {
+        throw new Error(data.error ?? "Could not start payment.");
+      }
+
+      const rzp = new window.Razorpay({
+        key: data.keyId,
+        amount: data.amount,
+        currency: "INR",
+        name: config.shopName,
+        image: config.logoUrl ?? undefined,
+        description: `Repair balance ${booking.bookingCode}`,
+        order_id: data.razorpayOrderId,
+        prefill: { name: booking.customerName, contact: phone.trim() },
+        theme: { color: config.theme.primary },
+        modal: { ondismiss: () => setPaying(false) },
+        handler: async (resp: {
+          razorpay_order_id: string;
+          razorpay_payment_id: string;
+          razorpay_signature: string;
+        }) => {
+          try {
+            const vRes = await fetch("/api/payments/razorpay/repair-verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(resp),
+            });
+            if (!vRes.ok) throw new Error("Payment verification failed.");
+            showToast("Balance paid successfully!", "success");
+            await refreshBooking(booking.bookingCode, phone.trim());
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : "Verify failed", "error");
+          } finally {
+            setPaying(false);
+          }
+        },
+      });
+      rzp.on("payment.failed", (resp) => {
+        setPaying(false);
+        showToast(resp.error?.description ?? "Payment failed.", "error");
+      });
+      rzp.open();
+    } catch (err) {
+      setPaying(false);
+      showToast(err instanceof Error ? err.message : "Payment failed.", "error");
+    }
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -156,6 +271,38 @@ export function TrackRepairPage() {
                   <p className="font-medium text-ink">{booking.estimatedReadyAt}</p>
                 </div>
               ) : null}
+              {(() => {
+                const totalPaise = booking.finalPrice ?? booking.quotedPrice ?? 0;
+                const balancePaise = Math.max(0, totalPaise - (booking.advancePaid ?? 0));
+                if (totalPaise <= 0) return null;
+                return (
+                  <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 border-t border-surface-border pt-2.5">
+                    <div>
+                      <p className="text-xs text-ink-muted">Payment Status</p>
+                      {balancePaise <= 0 ? (
+                        <StatusBadge variant="success">Paid</StatusBadge>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <StatusBadge variant="warning">Pending</StatusBadge>
+                          <span className="text-xs font-bold text-ink">
+                            Balance: {formatINR(balancePaise)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    {razorpayEnabled && balancePaise > 0 ? (
+                      <button
+                        type="button"
+                        disabled={paying}
+                        onClick={() => void handlePayBalance()}
+                        className="rounded-lg bg-brand-primary px-4 py-2 text-xs font-semibold text-ink-inverse disabled:opacity-60"
+                      >
+                        {paying ? "Processing..." : `Pay Balance (${formatINR(balancePaise)})`}
+                      </button>
+                    ) : null}
+                  </div>
+                );
+              })()}
             </div>
 
             <div>
