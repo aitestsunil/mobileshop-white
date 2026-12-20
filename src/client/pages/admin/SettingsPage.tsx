@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { FormField, Modal, PageHeader, StatusBadge, useToast } from "@client/components/ui";
 import { useAdminAuth } from "@client/components/AdminAuthGuard";
 
-type TabKey = "contact" | "business" | "features" | "templates" | "staff" | "security" | "backups" | "account";
+type TabKey = "contact" | "business" | "features" | "templates" | "staff" | "payments" | "security" | "backups" | "account";
 
 export function SettingsPage() {
   const { admin } = useAdminAuth();
@@ -15,6 +15,24 @@ export function SettingsPage() {
   const [seo, setSeo] = useState({ default_title: "", default_description: "" });
   const [features, setFeatures] = useState({ enable_shop: true, enable_repairs: true, enable_pickup: true, enable_cod: true, enable_pay_at_shop: true });
   const [security, setSecurity] = useState({ turnstile_enabled: false, turnstile_site_key: "", turnstile_secret_key: "" });
+  const [paymentsCfg, setPaymentsCfg] = useState<{
+    enable_online: boolean;
+    enable_cod: boolean;
+    mode: "test" | "live" | "unconfigured";
+    keyIdConfigured: boolean;
+    keySecretConfigured: boolean;
+    webhookSecretConfigured: boolean;
+    allKeysConfigured: boolean;
+  }>({
+    enable_online: false,
+    enable_cod: true,
+    mode: "unconfigured",
+    keyIdConfigured: false,
+    keySecretConfigured: false,
+    webhookSecretConfigured: false,
+    allKeysConfigured: false,
+  });
+  const [savingPayments, setSavingPayments] = useState(false);
   const [backups, setBackups] = useState<Array<{ key: string; name: string; size: number; uploaded: string }>>([]);
   const [backingUp, setBackingUp] = useState(false);
   const [repairTpl, setRepairTpl] = useState<Record<string, string>>({});
@@ -50,6 +68,14 @@ export function SettingsPage() {
     void fetch("/api/admin/backups")
       .then((r) => r.json())
       .then((d: { items?: Array<{ key: string; name: string; size: number; uploaded: string }> }) => setBackups(d.items ?? []))
+      .catch(() => {});
+    void fetch("/api/admin/settings/payments")
+      .then((r) => r.json())
+      .then((d: Partial<typeof paymentsCfg>) => {
+        if (typeof d.enable_online === "boolean") {
+          setPaymentsCfg((prev) => ({ ...prev, ...d }));
+        }
+      })
       .catch(() => {});
   }, [admin.role]);
 
@@ -138,7 +164,7 @@ export function SettingsPage() {
 
   const visibleTabs: TabKey[] =
     admin.role === "owner"
-      ? ["contact", "business", "features", "templates", "staff", "security", "backups", "account"]
+      ? ["contact", "business", "features", "templates", "staff", "payments", "security", "backups", "account"]
       : ["account"];
 
   return (
@@ -321,6 +347,152 @@ export function SettingsPage() {
               ))}
             </ul>
           </div>
+        </div>
+      ) : null}
+
+      {tab === "payments" && admin.role === "owner" ? (
+        <div className="max-w-xl space-y-4 rounded-xl border border-surface-border bg-surface-base p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-ink">Online Payments (Razorpay)</h2>
+              <p className="mt-0.5 text-xs text-ink-muted">
+                Accept UPI, cards, and netbanking. Keys are stored safely in Cloudflare Worker secrets.
+              </p>
+            </div>
+            <StatusBadge
+              variant={
+                paymentsCfg.mode === "live"
+                  ? "success"
+                  : paymentsCfg.mode === "test"
+                    ? "info"
+                    : "danger"
+              }
+            >
+              {paymentsCfg.mode === "live"
+                ? "Live Mode"
+                : paymentsCfg.mode === "test"
+                  ? "Test Mode"
+                  : "Unconfigured"}
+            </StatusBadge>
+          </div>
+
+          <div className="space-y-1.5 rounded-lg border border-surface-border bg-surface-muted/40 p-3 text-xs">
+            <p className="font-semibold text-ink">Cloudflare Secret Status</p>
+            <div className="flex justify-between">
+              <span className="text-ink-muted">RAZORPAY_KEY_ID</span>
+              <span className={paymentsCfg.keyIdConfigured ? "font-semibold text-emerald-700" : "font-semibold text-red-600"}>
+                {paymentsCfg.keyIdConfigured ? "Configured" : "Missing"}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-ink-muted">RAZORPAY_KEY_SECRET</span>
+              <span className={paymentsCfg.keySecretConfigured ? "font-semibold text-emerald-700" : "font-semibold text-red-600"}>
+                {paymentsCfg.keySecretConfigured ? "Configured" : "Missing"}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-ink-muted">RAZORPAY_WEBHOOK_SECRET</span>
+              <span className={paymentsCfg.webhookSecretConfigured ? "font-semibold text-emerald-700" : "font-semibold text-red-600"}>
+                {paymentsCfg.webhookSecretConfigured ? "Configured" : "Missing"}
+              </span>
+            </div>
+          </div>
+
+          {!paymentsCfg.allKeysConfigured ? (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              Add all 3 secrets in Cloudflare Dashboard → Workers &amp; Pages → your worker → Settings → Variables and Secrets to enable Razorpay.
+            </p>
+          ) : null}
+
+          <div className="space-y-2 border-t border-surface-border pt-3">
+            <label className="flex items-center justify-between py-1 text-sm">
+              <span className="font-medium text-ink">Enable online payment (Razorpay)</span>
+              <input
+                type="checkbox"
+                disabled={!paymentsCfg.allKeysConfigured}
+                checked={paymentsCfg.enable_online}
+                onChange={(e) => {
+                  const nextOnline = e.target.checked;
+                  setPaymentsCfg((prev) => ({
+                    ...prev,
+                    enable_online: nextOnline,
+                    enable_cod: !nextOnline ? true : prev.enable_cod,
+                  }));
+                }}
+                className="h-4 w-4 disabled:opacity-50"
+              />
+            </label>
+            <label className="flex items-center justify-between py-1 text-sm">
+              <span className="font-medium text-ink">Keep Cash on Delivery / Pay at Shop</span>
+              <input
+                type="checkbox"
+                disabled={!paymentsCfg.enable_online}
+                checked={paymentsCfg.enable_cod}
+                onChange={(e) =>
+                  setPaymentsCfg((prev) => ({
+                    ...prev,
+                    enable_cod: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 disabled:opacity-50"
+              />
+            </label>
+          </div>
+
+          <div className="space-y-1.5 border-t border-surface-border pt-3">
+            <p className="text-xs font-semibold text-ink">Webhook URL</p>
+            <div className="flex gap-2">
+              <input
+                readOnly
+                value={`${window.location.origin}/api/payments/razorpay/webhook`}
+                className="flex-1 rounded-lg border border-surface-border bg-surface-muted px-3 py-2 text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(
+                    `${window.location.origin}/api/payments/razorpay/webhook`,
+                  );
+                  showToast("Webhook URL copied!", "success");
+                }}
+                className="rounded-lg border border-surface-border px-3 py-2 text-xs font-semibold text-ink hover:bg-surface-muted"
+              >
+                Copy
+              </button>
+            </div>
+            <p className="text-[11px] text-ink-muted">
+              Tick these 4 events in Razorpay: <span className="font-mono">payment.captured</span>,{" "}
+              <span className="font-mono">payment.failed</span>,{" "}
+              <span className="font-mono">order.paid</span>,{" "}
+              <span className="font-mono">refund.processed</span>.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={savingPayments}
+            onClick={() => {
+              setSavingPayments(true);
+              void fetch("/api/admin/settings/payments", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  enable_online: paymentsCfg.enable_online,
+                  enable_cod: paymentsCfg.enable_cod,
+                }),
+              })
+                .then(async (r) => {
+                  const d = (await r.json().catch(() => ({}))) as { error?: string };
+                  if (!r.ok) throw new Error(d.error ?? "Save failed");
+                  showToast("Payment settings saved.", "success");
+                })
+                .catch((err) => showToast(err instanceof Error ? err.message : "Save failed", "error"))
+                .finally(() => setSavingPayments(false));
+            }}
+            className="rounded-lg bg-brand-primary px-5 py-2.5 text-sm font-semibold text-ink-inverse disabled:opacity-60"
+          >
+            {savingPayments ? "Saving..." : "Save Payment Settings"}
+          </button>
         </div>
       ) : null}
 

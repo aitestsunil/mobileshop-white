@@ -24,25 +24,41 @@ export const razorpayAdminRouter = new Hono<{
 
 function hasRazorpayKeys(env: Env): boolean {
   return Boolean(
-    env.RAZORPAY_KEY_ID?.trim() && env.RAZORPAY_KEY_SECRET?.trim(),
+    env.RAZORPAY_KEY_ID?.trim() &&
+      env.RAZORPAY_KEY_SECRET?.trim() &&
+      env.RAZORPAY_WEBHOOK_SECRET?.trim(),
   );
 }
 
-async function isRazorpayEnabled(env: Env): Promise<boolean> {
-  if (!hasRazorpayKeys(env)) return false;
+async function getPaymentSettings(env: Env): Promise<{
+  enable_online: boolean;
+  enable_cod: boolean;
+}> {
   const db = createDb(env.DB);
   const rows = await db
     .select({ value: settings.value })
     .from(settings)
     .where(eq(settings.key, "payments" as typeof settings.$inferSelect.key))
     .limit(1);
-  if (!rows[0]?.value) return false;
+  if (!rows[0]?.value) return { enable_online: false, enable_cod: true };
   try {
-    const parsed = JSON.parse(rows[0].value) as { enable_online?: boolean };
-    return Boolean(parsed.enable_online);
+    const parsed = JSON.parse(rows[0].value) as {
+      enable_online?: boolean;
+      enable_cod?: boolean;
+    };
+    return {
+      enable_online: Boolean(parsed.enable_online),
+      enable_cod: parsed.enable_cod !== false,
+    };
   } catch {
-    return false;
+    return { enable_online: false, enable_cod: true };
   }
+}
+
+async function isRazorpayEnabled(env: Env): Promise<boolean> {
+  if (!hasRazorpayKeys(env)) return false;
+  const cfg = await getPaymentSettings(env);
+  return cfg.enable_online;
 }
 
 async function hmacSha256Hex(message: string, secret: string): Promise<string> {
@@ -81,6 +97,91 @@ razorpayPublicRouter.get("/payments/razorpay/config", async (c) => {
     enabled,
     keyId: enabled ? (c.env.RAZORPAY_KEY_ID ?? "") : "",
   });
+});
+
+// Public payment config for checkout & /track
+razorpayPublicRouter.get("/public/payment-config", async (c) => {
+  const cfg = await getPaymentSettings(c.env);
+  const razorpayEnabled = hasRazorpayKeys(c.env) && cfg.enable_online;
+  return c.json({
+    razorpayEnabled,
+    codEnabled: razorpayEnabled ? cfg.enable_cod : true,
+    keyId: razorpayEnabled ? (c.env.RAZORPAY_KEY_ID?.trim() ?? "") : "",
+  });
+});
+
+// Owner-only Settings > Payments
+razorpayAdminRouter.get("/settings/payments", async (c) => {
+  const admin = c.get("admin");
+  if (admin.role !== "owner") {
+    return c.json({ error: "Owner access required." }, 403);
+  }
+  const cfg = await getPaymentSettings(c.env);
+  const keyId = c.env.RAZORPAY_KEY_ID?.trim() ?? "";
+  const keyIdConfigured = Boolean(keyId);
+  const keySecretConfigured = Boolean(c.env.RAZORPAY_KEY_SECRET?.trim());
+  const webhookSecretConfigured = Boolean(
+    c.env.RAZORPAY_WEBHOOK_SECRET?.trim(),
+  );
+  const mode = keyId.startsWith("rzp_live_")
+    ? "live"
+    : keyId.startsWith("rzp_test_")
+      ? "test"
+      : "unconfigured";
+
+  return c.json({
+    enable_online: cfg.enable_online,
+    enable_cod: cfg.enable_cod,
+    mode,
+    keyIdConfigured,
+    keySecretConfigured,
+    webhookSecretConfigured,
+    allKeysConfigured:
+      keyIdConfigured && keySecretConfigured && webhookSecretConfigured,
+  });
+});
+
+razorpayAdminRouter.put("/settings/payments", async (c) => {
+  const admin = c.get("admin");
+  if (admin.role !== "owner") {
+    return c.json({ error: "Owner access required." }, 403);
+  }
+  const body = (await c.req.json().catch(() => null)) as {
+    enable_online?: boolean;
+    enable_cod?: boolean;
+  } | null;
+
+  const enableOnline = Boolean(body?.enable_online);
+  const enableCod = body?.enable_cod !== false;
+
+  if (enableOnline && !hasRazorpayKeys(c.env)) {
+    return c.json(
+      {
+        error:
+          "Cannot enable Razorpay: add RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAY_WEBHOOK_SECRET in Cloudflare Worker secrets first.",
+      },
+      400,
+    );
+  }
+  if (!enableOnline && !enableCod) {
+    return c.json(
+      { error: "At least one payment method must stay enabled." },
+      400,
+    );
+  }
+
+  const value = JSON.stringify({
+    enable_online: enableOnline,
+    enable_cod: enableCod,
+  });
+
+  await c.env.DB.prepare(
+    "INSERT INTO settings (key, value) VALUES ('payments', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+  )
+    .bind(value)
+    .run();
+
+  return c.json({ ok: true, enable_online: enableOnline, enable_cod: enableCod });
 });
 
 // Create Razorpay order (for cart checkout)
@@ -319,6 +420,168 @@ razorpayPublicRouter.post("/payments/razorpay/verify", async (c) => {
   }
 });
 
+// Create Razorpay order for a repair booking balance
+razorpayPublicRouter.post("/payments/razorpay/repair-order", async (c) => {
+  try {
+    if (!(await isRazorpayEnabled(c.env))) {
+      return c.json({ error: "Online payments are not enabled." }, 400);
+    }
+
+    const body = (await c.req.json().catch(() => null)) as {
+      bookingCode?: string;
+    } | null;
+    const bookingCode = body?.bookingCode?.trim().toUpperCase() ?? "";
+    if (!bookingCode) {
+      return c.json({ error: "Booking code is required." }, 400);
+    }
+
+    const booking = await c.env.DB.prepare(
+      "SELECT id, booking_code, quoted_price, final_price, advance_paid FROM repair_bookings WHERE UPPER(booking_code) = ? LIMIT 1",
+    )
+      .bind(bookingCode)
+      .first<{
+        id: string;
+        booking_code: string;
+        quoted_price: number | null;
+        final_price: number | null;
+        advance_paid: number;
+      }>();
+
+    if (!booking) {
+      return c.json({ error: "Repair booking not found." }, 404);
+    }
+
+    const totalPaise = booking.final_price ?? booking.quoted_price ?? 0;
+    const balancePaise = Math.max(0, totalPaise - (booking.advance_paid ?? 0));
+    if (balancePaise <= 0) {
+      return c.json({ error: "No balance due for this repair." }, 400);
+    }
+
+    const auth = btoa(`${c.env.RAZORPAY_KEY_ID}:${c.env.RAZORPAY_KEY_SECRET}`);
+    const rzRes = await fetch("https://api.razorpay.com/v1/orders", {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${auth}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        amount: balancePaise,
+        currency: "INR",
+        receipt: `rep_${booking.booking_code}`,
+      }),
+    });
+    const rzData = (await rzRes.json().catch(() => ({}))) as {
+      id?: string;
+      error?: { description?: string };
+    };
+    if (!rzRes.ok || !rzData.id) {
+      return c.json(
+        { error: rzData.error?.description ?? "Razorpay order creation failed." },
+        502,
+      );
+    }
+
+    const now = new Date().toISOString();
+    await c.env.DB.prepare(
+      "INSERT INTO payments (id, repair_id, razorpay_order_id, amount, status, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    )
+      .bind(crypto.randomUUID(), booking.id, rzData.id, balancePaise, "created", now)
+      .run();
+
+    return c.json(
+      {
+        repairId: booking.id,
+        bookingCode: booking.booking_code,
+        razorpayOrderId: rzData.id,
+        amount: balancePaise,
+        currency: "INR",
+        keyId: c.env.RAZORPAY_KEY_ID,
+      },
+      201,
+    );
+  } catch (err) {
+    console.error("POST /api/payments/razorpay/repair-order error:", err);
+    return c.json({ error: "Failed to initiate repair payment." }, 500);
+  }
+});
+
+// Verify Razorpay payment for a repair booking balance
+razorpayPublicRouter.post("/payments/razorpay/repair-verify", async (c) => {
+  try {
+    const secret = c.env.RAZORPAY_KEY_SECRET?.trim();
+    if (!secret) {
+      return c.json({ error: "Razorpay is not configured." }, 500);
+    }
+
+    const body = (await c.req.json().catch(() => null)) as {
+      razorpay_order_id?: string;
+      razorpay_payment_id?: string;
+      razorpay_signature?: string;
+    } | null;
+
+    const rzOrderId = body?.razorpay_order_id?.trim() ?? "";
+    const rzPaymentId = body?.razorpay_payment_id?.trim() ?? "";
+    const rzSignature = body?.razorpay_signature?.trim() ?? "";
+
+    if (!rzOrderId || !rzPaymentId || !rzSignature) {
+      return c.json({ error: "Missing payment verification fields." }, 400);
+    }
+
+    const expected = await hmacSha256Hex(`${rzOrderId}|${rzPaymentId}`, secret);
+    if (!timingSafeEqualHex(expected, rzSignature)) {
+      return c.json({ error: "Invalid payment signature." }, 400);
+    }
+
+    const paymentRow = await c.env.DB.prepare(
+      "SELECT id, repair_id, amount, status FROM payments WHERE razorpay_order_id = ? AND repair_id IS NOT NULL LIMIT 1",
+    )
+      .bind(rzOrderId)
+      .first<{ id: string; repair_id: string; amount: number; status: string }>();
+
+    if (!paymentRow) {
+      return c.json({ error: "Repair payment record not found." }, 404);
+    }
+
+    if (paymentRow.status !== "captured") {
+      const now = new Date().toISOString();
+      await c.env.DB.prepare(
+        "UPDATE payments SET razorpay_payment_id = ?, status = 'captured' WHERE id = ?",
+      )
+        .bind(rzPaymentId, paymentRow.id)
+        .run();
+
+      await c.env.DB.prepare(
+        "UPDATE repair_bookings SET advance_paid = COALESCE(advance_paid, 0) + ?, updated_at = ? WHERE id = ?",
+      )
+        .bind(paymentRow.amount, now, paymentRow.repair_id)
+        .run();
+
+      const booking = await c.env.DB.prepare(
+        "SELECT status FROM repair_bookings WHERE id = ? LIMIT 1",
+      )
+        .bind(paymentRow.repair_id)
+        .first<{ status: string }>();
+
+      await c.env.DB.prepare(
+        "INSERT INTO repair_status_log (id, booking_id, status, note, created_at) VALUES (?, ?, ?, ?, ?)",
+      )
+        .bind(
+          crypto.randomUUID(),
+          paymentRow.repair_id,
+          booking?.status ?? "ready",
+          `Online balance payment captured (${rzPaymentId})`,
+          now,
+        )
+        .run();
+    }
+
+    return c.json({ ok: true }, 200);
+  } catch (err) {
+    console.error("POST /api/payments/razorpay/repair-verify error:", err);
+    return c.json({ error: "Repair payment verification failed." }, 500);
+  }
+});
+
 // Razorpay Webhook (idempotent by event id)
 razorpayPublicRouter.post("/payments/razorpay/webhook", async (c) => {
   const webhookSecret = c.env.RAZORPAY_WEBHOOK_SECRET?.trim();
@@ -392,6 +655,26 @@ razorpayPublicRouter.post("/payments/razorpay/webhook", async (c) => {
     )
       .bind(rzPaymentId, now, rzOrderId)
       .run();
+
+    // Also update repair booking balance if this Razorpay order is linked to a repair
+    const repPay = await c.env.DB.prepare(
+      "SELECT id, repair_id, amount, status FROM payments WHERE razorpay_order_id = ? AND repair_id IS NOT NULL ORDER BY created_at ASC LIMIT 1",
+    )
+      .bind(rzOrderId)
+      .first<{ id: string; repair_id: string; amount: number; status: string }>();
+
+    if (repPay && repPay.status !== "captured") {
+      await c.env.DB.prepare(
+        "UPDATE payments SET razorpay_payment_id = ?, status = 'captured' WHERE id = ?",
+      )
+        .bind(rzPaymentId, repPay.id)
+        .run();
+      await c.env.DB.prepare(
+        "UPDATE repair_bookings SET advance_paid = COALESCE(advance_paid, 0) + ?, updated_at = ? WHERE id = ?",
+      )
+        .bind(repPay.amount, now, repPay.repair_id)
+        .run();
+    }
   } else if (event.event === "payment.failed" && rzOrderId) {
     await c.env.DB.prepare(
       "UPDATE orders SET payment_status = 'unpaid', updated_at = ? WHERE razorpay_order_id = ? AND payment_status != 'paid'",
