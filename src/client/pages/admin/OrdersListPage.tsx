@@ -22,6 +22,7 @@ export function OrdersListPage() {
   const { showToast } = useToast();
 
   const [status, setStatus] = useState("all");
+  const [paymentStatus, setPaymentStatus] = useState("");
   const [search, setSearch] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -34,6 +35,7 @@ export function OrdersListPage() {
     try {
       const params = new URLSearchParams();
       if (status !== "all") params.set("status", status);
+      if (paymentStatus) params.set("paymentStatus", paymentStatus);
       if (search.trim()) params.set("search", search.trim());
       if (fromDate) params.set("from", fromDate);
       if (toDate) params.set("to", toDate);
@@ -51,7 +53,7 @@ export function OrdersListPage() {
     } finally {
       setLoading(false);
     }
-  }, [status, search, fromDate, toDate, showToast]);
+  }, [status, paymentStatus, search, fromDate, toDate, showToast]);
 
   useEffect(() => {
     void load();
@@ -88,6 +90,17 @@ export function OrdersListPage() {
           placeholder="Search order #, name, or phone..."
           className="w-full rounded-lg border border-surface-border bg-surface-base px-3.5 py-2 text-sm sm:flex-1"
         />
+        <select
+          aria-label="Payment status filter"
+          value={paymentStatus}
+          onChange={(e) => setPaymentStatus(e.target.value)}
+          className="rounded-lg border border-surface-border bg-surface-base px-3 py-2 text-sm"
+        >
+          <option value="">All payments</option>
+          <option value="paid">Paid</option>
+          <option value="unpaid">Unpaid / Pending</option>
+          <option value="refunded">Refunded</option>
+        </select>
         <input
           type="date"
           aria-label="From date"
@@ -142,7 +155,11 @@ export function OrdersListPage() {
                   </p>
                   <p className="text-xs text-ink-muted">
                     {new Date(o.createdAt).toLocaleString()} &middot;{" "}
-                    {o.paymentMethod === "cod" ? "COD" : "Pay at Shop"}
+                    {o.paymentMethod === "razorpay"
+                      ? "Razorpay"
+                      : o.paymentMethod === "cod"
+                        ? "COD"
+                        : "Pay at Shop"}
                   </p>
                 </div>
                 <div className="flex flex-col items-end gap-1">

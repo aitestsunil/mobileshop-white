@@ -24,25 +24,41 @@ export const razorpayAdminRouter = new Hono<{
 
 function hasRazorpayKeys(env: Env): boolean {
   return Boolean(
-    env.RAZORPAY_KEY_ID?.trim() && env.RAZORPAY_KEY_SECRET?.trim(),
+    env.RAZORPAY_KEY_ID?.trim() &&
+      env.RAZORPAY_KEY_SECRET?.trim() &&
+      env.RAZORPAY_WEBHOOK_SECRET?.trim(),
   );
 }
 
-async function isRazorpayEnabled(env: Env): Promise<boolean> {
-  if (!hasRazorpayKeys(env)) return false;
+async function getPaymentSettings(env: Env): Promise<{
+  enable_online: boolean;
+  enable_cod: boolean;
+}> {
   const db = createDb(env.DB);
   const rows = await db
     .select({ value: settings.value })
     .from(settings)
     .where(eq(settings.key, "payments" as typeof settings.$inferSelect.key))
     .limit(1);
-  if (!rows[0]?.value) return false;
+  if (!rows[0]?.value) return { enable_online: false, enable_cod: true };
   try {
-    const parsed = JSON.parse(rows[0].value) as { enable_online?: boolean };
-    return Boolean(parsed.enable_online);
+    const parsed = JSON.parse(rows[0].value) as {
+      enable_online?: boolean;
+      enable_cod?: boolean;
+    };
+    return {
+      enable_online: Boolean(parsed.enable_online),
+      enable_cod: parsed.enable_cod !== false,
+    };
   } catch {
-    return false;
+    return { enable_online: false, enable_cod: true };
   }
+}
+
+async function isRazorpayEnabled(env: Env): Promise<boolean> {
+  if (!hasRazorpayKeys(env)) return false;
+  const cfg = await getPaymentSettings(env);
+  return cfg.enable_online;
 }
 
 async function hmacSha256Hex(message: string, secret: string): Promise<string> {
@@ -81,6 +97,91 @@ razorpayPublicRouter.get("/payments/razorpay/config", async (c) => {
     enabled,
     keyId: enabled ? (c.env.RAZORPAY_KEY_ID ?? "") : "",
   });
+});
+
+// Public payment config for checkout & /track
+razorpayPublicRouter.get("/public/payment-config", async (c) => {
+  const cfg = await getPaymentSettings(c.env);
+  const razorpayEnabled = hasRazorpayKeys(c.env) && cfg.enable_online;
+  return c.json({
+    razorpayEnabled,
+    codEnabled: razorpayEnabled ? cfg.enable_cod : true,
+    keyId: razorpayEnabled ? (c.env.RAZORPAY_KEY_ID?.trim() ?? "") : "",
+  });
+});
+
+// Owner-only Settings > Payments
+razorpayAdminRouter.get("/settings/payments", async (c) => {
+  const admin = c.get("admin");
+  if (admin.role !== "owner") {
+    return c.json({ error: "Owner access required." }, 403);
+  }
+  const cfg = await getPaymentSettings(c.env);
+  const keyId = c.env.RAZORPAY_KEY_ID?.trim() ?? "";
+  const keyIdConfigured = Boolean(keyId);
+  const keySecretConfigured = Boolean(c.env.RAZORPAY_KEY_SECRET?.trim());
+  const webhookSecretConfigured = Boolean(
+    c.env.RAZORPAY_WEBHOOK_SECRET?.trim(),
+  );
+  const mode = keyId.startsWith("rzp_live_")
+    ? "live"
+    : keyId.startsWith("rzp_test_")
+      ? "test"
+      : "unconfigured";
+
+  return c.json({
+    enable_online: cfg.enable_online,
+    enable_cod: cfg.enable_cod,
+    mode,
+    keyIdConfigured,
+    keySecretConfigured,
+    webhookSecretConfigured,
+    allKeysConfigured:
+      keyIdConfigured && keySecretConfigured && webhookSecretConfigured,
+  });
+});
+
+razorpayAdminRouter.put("/settings/payments", async (c) => {
+  const admin = c.get("admin");
+  if (admin.role !== "owner") {
+    return c.json({ error: "Owner access required." }, 403);
+  }
+  const body = (await c.req.json().catch(() => null)) as {
+    enable_online?: boolean;
+    enable_cod?: boolean;
+  } | null;
+
+  const enableOnline = Boolean(body?.enable_online);
+  const enableCod = body?.enable_cod !== false;
+
+  if (enableOnline && !hasRazorpayKeys(c.env)) {
+    return c.json(
+      {
+        error:
+          "Cannot enable Razorpay: add RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAY_WEBHOOK_SECRET in Cloudflare Worker secrets first.",
+      },
+      400,
+    );
+  }
+  if (!enableOnline && !enableCod) {
+    return c.json(
+      { error: "At least one payment method must stay enabled." },
+      400,
+    );
+  }
+
+  const value = JSON.stringify({
+    enable_online: enableOnline,
+    enable_cod: enableCod,
+  });
+
+  await c.env.DB.prepare(
+    "INSERT INTO settings (key, value) VALUES ('payments', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+  )
+    .bind(value)
+    .run();
+
+  return c.json({ ok: true, enable_online: enableOnline, enable_cod: enableCod });
 });
 
 // Create Razorpay order (for cart checkout)

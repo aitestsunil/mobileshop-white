@@ -8,6 +8,7 @@ interface OrderDetail {
   orderNumber: string;
   status: string;
   paymentMethod: string;
+  paymentStatus?: string;
   total: number;
   items: Array<{ id: string; title: string; price: number; qty: number }>;
   customer: { name: string; phone: string };
@@ -72,9 +73,43 @@ export function OrderSuccessPage() {
                 <span>Total</span>
                 <span>{formatINR(order.total)}</span>
               </div>
-              <p className="text-xs text-ink-muted">
-                Payment: {order.paymentMethod === "cod" ? "Cash on Delivery" : "Pay at Shop"}
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
+                <span>
+                  Method:{" "}
+                  {order.paymentMethod === "razorpay"
+                    ? "Online (Razorpay)"
+                    : order.paymentMethod === "cod"
+                      ? "Cash on Delivery"
+                      : "Pay at Shop"}
+                </span>
+                {(() => {
+                  const raw =
+                    params.get("paid") === "1"
+                      ? "paid"
+                      : (order.paymentStatus ?? "unpaid").toLowerCase();
+                  const label =
+                    raw === "paid"
+                      ? "Paid"
+                      : raw === "refunded"
+                        ? "Refunded"
+                        : raw === "failed"
+                          ? "Failed"
+                          : "Pending";
+                  const cls =
+                    raw === "paid"
+                      ? "bg-emerald-100 text-emerald-800"
+                      : raw === "refunded"
+                        ? "bg-amber-100 text-amber-800"
+                        : raw === "failed"
+                          ? "bg-red-100 text-red-800"
+                          : "bg-slate-200 text-slate-700";
+                  return (
+                    <span className={`rounded-full px-2.5 py-0.5 font-semibold ${cls}`}>
+                      {label}
+                    </span>
+                  );
+                })()}
+              </div>
             </div>
           ) : null}
 

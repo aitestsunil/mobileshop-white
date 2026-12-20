@@ -50,6 +50,8 @@ export async function buildSeoData(env: Env, url: URL): Promise<SeoPayload> {
     map_url?: string;
   }>(map.contact, {});
   const seoDefault = parseJson<{
+    default_title?: string;
+    default_description?: string;
     title?: string;
     description?: string;
   }>(map.seo, {});
@@ -57,9 +59,11 @@ export async function buildSeoData(env: Env, url: URL): Promise<SeoPayload> {
 
   const shopName = brand.shop_name?.trim() || "Mobile Store";
   const defaultTitle =
+    seoDefault.default_title?.trim() ||
     seoDefault.title?.trim() ||
     (brand.tagline ? `${shopName} — ${brand.tagline}` : shopName);
   const defaultDesc =
+    seoDefault.default_description?.trim() ||
     seoDefault.description?.trim() ||
     brand.tagline?.trim() ||
     `Shop smartphones, accessories, and repairs at ${shopName}.`;
